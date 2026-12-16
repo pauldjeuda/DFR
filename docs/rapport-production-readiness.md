@@ -12,7 +12,7 @@ sont livrés et prouvés (C0 à C4). Les quatre autres (C5 à C8) ne sont pas co
 | C1 Garde-fous | [#2](https://github.com/pauldjeuda/DFR/pull/2) (base : #1) | **Livré** (unitaire + simulation en processus + démon réel ; conteneurs non vérifiés) | 80 tests ; `docs/securite-des-donnees.md` |
 | C2 Vecteurs de versions | [#3](https://github.com/pauldjeuda/DFR/pull/3) (base : #2) | **Livré** (idem) | 298 tests, dont 200 graines de convergence 2–5 nœuds, horloges ±1 h |
 | C3 Transport TLS mutuel | [#4](https://github.com/pauldjeuda/DFR/pull/4) (base : #3) | **Livré** (unitaire + 3 nœuds réels en processus sur TLS ; conteneurs non vérifiés) | 350 tests (Python 3.10/3.12/3.13), `docs/performance.md`, `docs/protocole-reseau.md` ; SSH/rsync supprimés |
-| C4 Découverte et appairage | à ouvrir (base : #4) | **Livré** (unitaire + 2 vrais démons ; réseau multicast réel non vérifié) | 369 tests ; SPAKE2 P-256, `docs/protocole-reseau.md` |
+| C4 Découverte et appairage | [#5](https://github.com/pauldjeuda/DFR/pull/5) (base : #4) | **Livré** (unitaire + 2 vrais démons ; réseau multicast réel non vérifié) | 369 tests ; SPAKE2 P-256, `docs/protocole-reseau.md` |
 | C5 Installation zéro configuration | — | **Non commencé** | — |
 | C6 Interface web (14 écrans) et API | — | **Non commencé** | — |
 | C7 Qualification pannes/charge/distributions | — | **Non commencé** (Docker indisponible dans l'environnement de travail) | — |
@@ -113,3 +113,4 @@ pas les constantes de la RFC 9382) : **non audité par un tiers**, à faire reli
 testé qu'en unicast sur boucle locale (le sandbox n'a pas de second hôte) ; le pare-feu n'a été testé qu'en simulation de
 délais. Un client qui envoie du bruit sur le port d'appairage peut consommer les 5 essais (déni de service local
 limité à 5 minutes). Le code est visible de qui voit l'écran de la machine hôte : c'est voulu.
+5. [#5 — C4 : découverte et appairage](https://github.com/pauldjeuda/DFR/pull/5) (base : C3)
