@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="csrf-token" content="{{ csrf_token() }}">
+<title>{% block title %}DFR{% endblock %} · DFR</title>
+<link rel="icon" href="{{ url_for('static', filename='dfr.svg') }}" type="image/svg+xml">
+<link rel="stylesheet" href="{{ url_for('static', filename='fonts/fonts.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='dfr.css') }}">
+</head>
+<body data-page="{{ page }}">
+{% include "_icons.html" %}
+<a class="skip" href="#contenu">Aller au contenu</a>
+{% block body %}
+<div class="shell">
+  <aside class="rail" aria-label="Menu">
+    <a class="logo" href="/" aria-label="DFR, accueil">{{ icon("sync") }}</a>
+    <nav aria-label="Navigation principale">
+      {% for key, label, ic, href in [("accueil","Accueil","home","/"),("appareils","Appareils","laptop","/appareils"),("fichiers","Fichiers","folder","/fichiers"),("activite","Activité","list","/activite"),("conflits","Conflits","copy","/conflits"),("securite","Sécurité","shield","/securite")] %}
+      <a class="nv" href="{{ href }}" {% if page == key or (page == "suppression" and key == "securite") %}aria-current="page"{% endif %}>{{ icon(ic) }}<span>{{ label }}</span>{% if key == "conflits" %}<span class="badge-n" id="badge-conflits" hidden></span>{% endif %}</a>
+      {% endfor %}
+    </nav>
+    <div class="bottom">
+      <a href="/parametres" aria-label="Paramètres" {% if page == "parametres" %}aria-current="page"{% endif %}>{{ icon("sliders") }}</a>
+      <a class="avatar" href="/profil" id="avatar" {% if page == "profil" %}aria-current="page"{% endif %}><span id="avatar-i" aria-hidden="true">··</span><span class="sr-only">Mon profil</span></a>
+    </div>
+  </aside>
+  <main id="contenu" tabindex="-1">
+    <div id="global-banner" class="banner" role="status" aria-live="polite"></div>
+    {% block content %}{% endblock %}
+  </main>
+</div>
+{% endblock %}
+<div id="toasts" role="status" aria-live="polite"></div>
+<script src="{{ url_for('static', filename='app.js') }}" defer></script>
+</body>
+</html>

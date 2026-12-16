@@ -71,7 +71,7 @@ class ControlHandler(socketserver.StreamRequestHandler):
                 self.wfile.write((json.dumps({"ok": False, "error": str(exc)}) + "\n").encode())
 
 
-NET_COMMANDS = {"discover", "pair-start", "pair-cancel", "pair-status", "pair-join", "revoke", "firewall"}
+NET_COMMANDS = {"summary", "file-states", "resolve-conflict", "discover", "pair-start", "pair-cancel", "pair-status", "pair-join", "revoke", "firewall"}
 
 
 class DFRDaemon:
@@ -131,6 +131,10 @@ class DFRDaemon:
 
     def net_control(self, action, args):
         """Découverte, appairage, révocation, pare-feu (chantier C4)."""
+        if action == "summary": return self.summary()
+        if action == "file-states":
+            return self.file_states([str(p) for p in args.get("paths", [])][:500])
+        if action == "resolve-conflict": return self.resolve_conflict(int(args["id"]), str(args.get("choice", "")))
         if action == "discover":
             known = set(self.config.peers)
             return {"nodes": [{**n, "paired": n["node"] in known} for n in self.discovery.nodes()] if self.discovery else []}
@@ -157,6 +161,67 @@ class DFRDaemon:
             return {"local": local, "ports": ports, "suggested_command": firewall.allow_command(local, ports) if local["active"] else "",
                     "probe": firewall.probe(str(host), port) if host else None}
         raise ValueError("commande inconnue")
+
+    def summary(self):
+        """Chiffres de l'accueil : fichiers, taille, avancement, transferts récents, activité des 24 dernières heures."""
+        db = self.state.db
+        files, size = db.execute("SELECT COUNT(*), COALESCE(SUM(size),0) FROM files WHERE kind='file'").fetchone()
+        synced = db.execute("SELECT COUNT(*) FROM files WHERE kind='file' AND synced_sha256=sha256").fetchone()[0]
+        transfers = [dict(r) for r in db.execute(
+            "SELECT ts,event,path,peer,bytes,result FROM operations WHERE event IN "
+            "('sync_push','sync_pull','bootstrap_receive','apply_delete','delete','rename') ORDER BY id DESC LIMIT 12")]
+        now = clock.now()
+        buckets = [0] * 24
+        for ts, nbytes in db.execute("SELECT ts,bytes FROM operations WHERE ts>=? AND event IN "
+                                     "('sync_push','sync_pull','bootstrap_receive')", (now - 86400,)):
+            buckets[min(23, int((ts - (now - 86400)) // 3600))] += int(nbytes or 0)
+        queue = len(self.pending) + sum(len(b) for b in self.queued_pushes.values())
+        return {"files": files, "bytes": size, "synced": synced, "percent": 100 if not files else int(100 * synced / files),
+                "queue": queue, "transfers": transfers, "hourly_bytes": buckets, "node": self.config.node_id,
+                "paused": self.paused, "last_success": self.last_sync}
+
+    def file_states(self, paths):
+        out = {}
+        for rel in paths:
+            row = self.state.file(rel)
+            if row is None:
+                out[rel] = "pending"
+            else:
+                out[rel] = "synced" if row["synced_sha256"] == row["sha256"] else "pending"
+        return out
+
+    def resolve_conflict(self, conflict_id: int, choice: str):
+        """a = garder la version actuelle ; b = reprendre la version écartée ; both = garder les deux."""
+        if choice not in ("a", "b", "both"):
+            raise ValueError("choix invalide")
+        row = self.state.db.execute("SELECT * FROM conflicts WHERE id=?", (conflict_id,)).fetchone()
+        if row is None or row["status"] != "open":
+            raise ValueError("conflit introuvable ou déjà traité")
+        rel, saved = row["path"], row["saved_path"]
+        archive = None
+        if saved and not saved.startswith("remote:"):
+            archive = self.config.root / saved
+        remote_copy = bool(saved) and saved.startswith("remote:")
+        if choice == "both" and (archive is None or not (archive.exists() or archive.is_symlink())):
+            raise ValueError("l'autre version est sur un autre appareil : choisissez A ou B")
+        if choice == "b":
+            if not remote_copy and (archive is None or not (archive.exists() or archive.is_symlink())):
+                raise ValueError("la version écartée n'est plus disponible")
+            self.control({"command": "restore-conflict", "args": {"id": conflict_id}})
+        elif choice == "both":
+            target = self.safe_path(rel)
+            stem, dot, ext = target.name.rpartition(".")
+            name = f"{stem or target.name} (copie de {row['loser']}){dot}{ext}" if stem else f"{target.name} (copie de {row['loser']})"
+            copy = target.with_name(name)
+            n = 1
+            while copy.exists():
+                n += 1
+                copy = target.with_name(name.replace(")", f" {n})", 1))
+            shutil.copy2(archive, copy, follow_symlinks=False)
+        self.state.db.execute("UPDATE conflicts SET status='resolved' WHERE id=?", (conflict_id,))
+        self.state.db.commit()
+        self.log("info", "conflict_resolved", rel, "", choice, 0, 0, f"conflit résolu ({choice})")
+        return {"resolved": conflict_id, "choice": choice}
 
     def control(self, request):
         action = request.get("command")
@@ -191,6 +256,7 @@ class DFRDaemon:
             self.log("info", "web_access", path=request.get("path", ""), result=str(request.get("status", "")),
                      detail="requête interface web")
             return {"logged": True}
+        if action == "restart": self.running = False; return {"restarting": True}
         if action == "pause": self.paused = True; self.log("warning", "pause", detail="Réplication mise en pause"); return {"paused": True}
         if action == "resume": self.paused = False; self.log("info", "resume"); return {"paused": False}
         if action == "resync": self.reconcile_requested = True; return {"queued": True}
@@ -798,6 +864,7 @@ class DFRDaemon:
             self.queued_pushes.setdefault(other_peer, {})[rel] = (digest, stat.st_mtime_ns, stat.st_size,
                                                                    statmod.S_IMODE(stat.st_mode))
         self._confirm_peer(rel, peer_id, digest)
+        self.log("info", "sync_pull", rel, peer_id, "ok", 0, stat.st_size)
 
     def _peer_error(self, peer, rel, exc):
         self.state.db.execute("UPDATE peers SET online=0,last_error=? WHERE id=?", (str(exc)[:500], peer)); self.state.db.commit()

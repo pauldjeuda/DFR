@@ -1,0 +1,10 @@
+{% extends "base.html" %}{% block title %}Appareils{% endblock %}
+{% block content %}
+<div class="head"><div><h1>Appareils</h1><p class="small" id="sub">Chargement…</p></div><a class="btn lg" href="/ajouter">{{ icon("plus","sm") }} Ajouter un appareil</a></div>
+<div class="cols"><section class="grow" aria-label="Appareils appairés"><div class="grid" id="list" style="grid-template-columns:repeat(auto-fill,minmax(300px,1fr))"><div class="skel" style="height:200px"></div></div></section>
+<aside class="sage side" aria-labelledby="h-net"><h2 id="h-net" style="margin-bottom:12px">Réseau local</h2>
+ <div class="stack">
+  <div class="tile row" style="gap:12px;flex-wrap:nowrap">{{ icon("wifi") }}<div><h2>Découverte automatique</h2><span class="small" id="disc-state">…</span></div></div>
+  <div class="tile row" style="gap:12px;flex-wrap:nowrap">{{ icon("lock") }}<div><h2>Connexions chiffrées</h2><span class="small">Seuls les appareils appairés sont acceptés</span></div></div>
+  <div id="firewall"></div></div></aside></div>
+{% endblock %}

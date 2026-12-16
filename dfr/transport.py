@@ -50,6 +50,8 @@ class Transport:
                 conn = pool.pop()
                 if not conn.broken:
                     return conn, True
+        if self.trust.is_paused(peer_id):
+            raise TransportError(f"La synchronisation avec « {peer_id} » est en pause.", "paused")
         pem = self.trust.peer_pem(peer_id)
         if pem is None:
             raise TransportError(f"« {peer_id} » n'est pas appairée avec cette machine.", "unpaired")

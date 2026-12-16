@@ -13,15 +13,15 @@ consignées dans `docs/performance.md` (chantiers C3 et C7).
 | F4 | Multi-maître bidirectionnel | M | C2/C7 | `replication.bats` (manuel) | Manuel |
 | F5 | Push temps réel + pull de réconciliation | M | C3/C7 | `tests/unit/test_sync_engine.py` | Partiel |
 | F6 | LWW avec conservation du perdant | M | C2 | — (propriétés en C2) | À faire |
-| F7 | Journalisation de toutes les opérations | M | C6 | `tests/unit/test_web.py` (filtres/export) ; C1 journalise `safety_pending`, `root_unavailable`, `review_needed` | Partiel |
+| F7 | Journalisation de toutes les opérations | M | C6 | `tests/unit/test_web.py` (filtres/export) ; écran Activité (`tests/e2e`) ; C1 journalise `safety_pending`, `root_unavailable`, `review_needed` | Partiel (colonne « Par » approximative) |
 | F8 | Authentification par clés, utilisateur dédié | M | C3/C4 | remplacé par TLS 1.3 mutuel : `tests/unit/test_net.py` (pair inconnu, certificat expiré, identité changée, chemins) ; shell `dfr` = `nologin` | Couvert (unitaire) ; appairage par code en C4 |
 | F9 | Intégrité après réplication | M | C1 | `test_300_mib_file_is_fully_hashed_without_meta_fallback`, `test_hash_is_streamed_not_loaded_in_memory`, `test_corrupted_transfer_is_rejected_before_it_reaches_the_root` | Couvert (unitaire) |
 | F10 | Redémarrage automatique systemd | M | C5/C7 | `Restart=always` (`test_units_are_hardened_and_restart_automatically`) ; coupure réelle (`kill -9`) en C7 | Configuré, non éprouvé |
-| F11 | Interface web : état, logs, pause/reprise, resync | M | C6 | `tests/unit/test_web.py` | Partiel |
+| F11 | Interface web : état, logs, pause/reprise, resync | M | C6 | `tests/unit/test_web.py`, `tests/unit/test_c6_web.py`, `tests/e2e/` (14 écrans, axe) | Couvert (14 écrans ; écarts : `docs/ui-ecarts-design.md`) |
 | F12 | Installation par `.deb` | S | C5 | installation, réinstallation et purge réellement exécutées sur Ubuntu 24.04 (sandbox) ; CI `package` mise à jour | Couvert (1 distribution) |
 | F13 | Alertes en cas d'échec | S | C5/C6 | `dfr-notify` : `tests/unit/test_c5_packaging.py` (notifications) ; écran d'alertes en C6 | Partiel |
-| F14 | Export CSV/JSON, filtres | S | C6 | `tests/unit/test_web.py` | Couvert |
-| F15 | Configuration depuis l'interface | C | C6 | `tests/unit/test_web.py` (pairs/fichiers) | Partiel |
+| F14 | Export CSV/JSON, filtres | S | C6 | `tests/unit/test_web.py`, `tests/unit/test_c6_web.py` | Couvert |
+| F15 | Configuration depuis l'interface | C | C6 | `tests/unit/test_c6_web.py` (paramètres, profil, validation négative) | Couvert |
 
 ## Seuils chiffrés (§2.2 et §10)
 

@@ -1,7 +1,7 @@
 # Rapport de préparation à la production — DFR (état d'avancement)
 
-**Ce rapport est volontairement honnête : la mission complète (C0 à C8) n'est PAS terminée.** Six chantiers sur neuf
-sont livrés et prouvés (C0 à C5). Les trois autres (C6 à C8) ne sont pas commencés. DFR n'est donc **pas** encore
+**Ce rapport est volontairement honnête : la mission complète (C0 à C8) n'est PAS terminée.** Sept chantiers sur neuf
+sont livrés et prouvés (C0 à C5). C6 est livré avec des écarts de rendu assumés (voir ci-dessous) ; C7 et C8 ne sont pas commencés. DFR n'est donc **pas** encore
 « installable en un seul `.deb` par un non-initié » : le produit fini décrit dans la mission n'existe pas à ce jour.
 
 ## 1. Chantiers → PR → état → preuves
@@ -14,7 +14,7 @@ sont livrés et prouvés (C0 à C5). Les trois autres (C6 à C8) ne sont pas com
 | C3 Transport TLS mutuel | [#4](https://github.com/pauldjeuda/DFR/pull/4) (base : #3) | **Livré** (unitaire + 3 nœuds réels en processus sur TLS ; conteneurs non vérifiés) | 350 tests (Python 3.10/3.12/3.13), `docs/performance.md`, `docs/protocole-reseau.md` ; SSH/rsync supprimés |
 | C4 Découverte et appairage | [#5](https://github.com/pauldjeuda/DFR/pull/5) (base : #4) | **Livré** (unitaire + 2 vrais démons ; réseau multicast réel non vérifié) | 369 tests ; SPAKE2 P-256, `docs/protocole-reseau.md` |
 | C5 Installation zéro configuration | [#6](https://github.com/pauldjeuda/DFR/pull/6) (base : #5) | **Livré** (paquet construit, installé, réinstallé et purgé pour de vrai sur Ubuntu 24.04 ; sans systemd actif) | `docs/architecture-decisions.md` (C5) |
-| C6 Interface web (14 écrans) et API | — | **Non commencé** | — |
+| C6 Interface web (14 écrans) et API | [#7](https://github.com/pauldjeuda/DFR/pull/7) (base : #6) | **Livré avec écarts** : 14 écrans, API, protections ; seuil de régression visuelle cible (4,0) **non atteint** sur aucun écran | 455 tests unitaires (3.13), 78 sur 3.10 ; 4 tests e2e (Playwright + axe-core : 0 violation) ; `docs/ui-ecarts-design.md` |
 | C7 Qualification pannes/charge/distributions | — | **Non commencé** (Docker indisponible dans l'environnement de travail) | — |
 | C8 Conformité, documentation, release | — | **Non commencé** (licence non fournie) | — |
 
@@ -99,7 +99,7 @@ suivent le format prévu pour `GET /api/status` et `GET /api/safety` (C6), afin 
 
 1. ~~C3~~ livré.
 2. ~~C4~~ et ~~C5~~ livrés.
-3. **C6** (API + 14 écrans) : sans lui, les garde-fous C1 ne sont pas utilisables par un non-initié.
+3. ~~C6~~ livré (avec écarts de rendu à reprendre avec un designer).
 4. **C7** (qualification sur Docker/VM), puis **C8** (licence, guide utilisateur, `CHANGELOG`, version 0.2.0).
 
 ## 8. PR à relire, dans l'ordre recommandé
@@ -127,3 +127,14 @@ Ubuntu 22.04, mise à niveau depuis une vraie v0.1.0 (état SSH). Limite : un co
 groupe `dfr`. Le seul fichier dont la présence n'est pas testée par la CI est la purge avec le service en cours d'exécution
 (le compte n'est alors pas supprimé : `prerm` arrête normalement le service sous systemd).
 6. [#6 — C5 : paquet sans configuration](https://github.com/pauldjeuda/DFR/pull/6) (base : C4)
+7. [#7 — C6 : interface web](https://github.com/pauldjeuda/DFR/pull/7) (base : C5)
+
+**C6 — ce qui a réellement été exécuté / non vérifié** : 14 écrans servis par Flask, API sous `/api`, protections (Host, Origin,
+`Sec-Fetch-Site`, jeton CSRF, CSP) avec tests négatifs ; tests unitaires (`test_c6_web.py`, 72 tests) ; e2e Playwright (Chromium) sur les
+14 écrans avec **données de démonstration et démon simulé** : axe-core 0 violation, cibles ≥ 44 px, focus visible, aucune ressource externe,
+aucune erreur de console, aucun jargon. **Régression visuelle : seuil cible 4,0 non atteint** (écarts de 4,7 à 25,8 selon l'écran,
+tableau dans `docs/ui-ecarts-design.md`) ; le seuil n'a pas été modifié, on a seulement figé les écarts mesurés pour détecter une dégradation.
+**Non vérifié** : l'interface contre un vrai démon et deux machines (seulement un double du démon), lecteur d'écran réel, Firefox/Safari
+(Chromium seul), gunicorn en charge, téléversement de très gros fichiers, `network_access` activé de bout en bout (redémarrage réel des services),
+la CI du job e2e (non exécutée ici). Limites : colonne « Par » de l'activité approximative, pas de débit par appareil, SSE limité à 3 onglets
+par instance. Couverture globale 80 % (cible 85 % **non atteinte** : `watcher`, `service`, `web` pèsent le plus).

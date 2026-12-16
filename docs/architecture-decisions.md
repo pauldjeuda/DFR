@@ -55,3 +55,16 @@ modifier avant que son démon ne l'ait vu. Le dépôt TLS est désormais conditi
 | Lanceur | `dfr-open` (menu « DFR ») crée `~/DFR` → `/srv/dfr/data` sans jamais écraser un élément existant, signale en français ce qui manque, ouvre l'interface (ou le dossier avec `--dossier`). |
 | Notifications | `dfr-notify` (démarrage de session, `/etc/xdg/autostart`) interroge le socket local et n'avertit que des nouveautés (suppression massive en attente, dossier introuvable, pair absent, conflit, arrêt) ; `notify-send` si présent, sinon sortie texte. |
 | Désinstallation | `purge` supprime l'état interne, la configuration et le compte ; **jamais `/srv/dfr/data`**. |
+
+## Décisions du chantier C6 (interface web)
+
+| Sujet | Décision |
+|---|---|
+| Gabarits | Jinja + JavaScript natif (`dfr/static/app.js`), une feuille de style à jetons (`dfr/static/dfr.css`), polices locales (`static/fonts`). Tout contenu dynamique passe par `textContent` : aucun `innerHTML` (vérifié par un test). Aucune ressource externe. |
+| Pas de mot de passe | Un seul profil par machine (`state_dir/profile.json`) : nom, couleur, préférences. Premier lancement : redirection vers l'assistant (`/bienvenue`). Le profil n'est **pas** une identité de sécurité. |
+| Protections | Contrôle de l'en-tête `Host` (boucle locale ; adresses IP/nom d'hôte seulement si « accès depuis un autre ordinateur » est activé, **désactivé par défaut**), `Origin` et `Sec-Fetch-Site`, jeton CSRF (`X-CSRF-Token` = HMAC d'un secret `state_dir/web-secret` en `0600`, commun aux processus gunicorn), en-têtes CSP/`X-Frame-Options`/`nosniff`/`no-store`. |
+| Temps réel | SSE `/api/events` borné (3 flux simultanés, 55 s, reconnexion automatique), repli par interrogation toutes les 5 s. |
+| Pause par appareil | Marqueur `<id>.paused` dans le dossier de confiance : le transport refuse l'appareil, le serveur coupe ses sessions ouvertes. |
+| Dossier partagé | Modifiable depuis l'interface **seulement tant qu'aucun fichier n'est suivi** (sinon refus explicite) ; chemins système refusés. |
+| Résolution de conflit | `a` garde la version actuelle, `b` restaure la version archivée, `both` crée une copie nommée « (copie de X) » ; le conflit passe à `resolved` et l'opération est journalisée. |
+| Appairage | Code affiché d'un côté, saisi de l'autre (voir `docs/ui-ecarts-design.md`). |
