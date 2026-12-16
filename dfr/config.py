@@ -26,6 +26,12 @@ class Config:
     socket: Path = Path("/run/dfr/dfr.sock")
     trash_dir: Path | None = None
     conflicts_dir: Path | None = None
+    # [safety] — garde-fous de sécurité des données (chantier C1)
+    max_delete_count: int = 100
+    max_delete_percent: int = 30
+    percent_min_files: int = 10
+    require_mount: bool = False
+    peer_stale_days: int = 30
 
     @classmethod
     def load(cls, filename: str | Path) -> "Config":
@@ -74,6 +80,14 @@ class Config:
             raise ValueError("web.bind doit être hôte:port")
         log_retention = parser.getint("logging", "retention_days", fallback=30)
         if log_retention < 1: raise ValueError("logging.retention_days doit être supérieur à zéro")
+        safety = {"max_delete_count": 100, "max_delete_percent": 30, "percent_min_files": 10, "peer_stale_days": 30}
+        for key in safety:
+            safety[key] = parser.getint("safety", key, fallback=safety[key])
+        if safety["max_delete_count"] < 1 or safety["peer_stale_days"] < 1 or safety["percent_min_files"] < 1:
+            raise ValueError("[safety] : max_delete_count, percent_min_files et peer_stale_days doivent être supérieurs à zéro")
+        if not 1 <= safety["max_delete_percent"] <= 100:
+            raise ValueError("[safety] max_delete_percent doit être compris entre 1 et 100")
+        require_mount = parser.getboolean("safety", "require_mount", fallback=False)
         return cls(
             node_id=node_id, root=root, debounce_ms=debounce,
             reconcile_interval_s=interval, max_hash_size_mb=hash_limit,
@@ -85,4 +99,5 @@ class Config:
             log_file=log_file,
             socket=control_socket,
             trash_dir=root / ".dfr" / "trash", conflicts_dir=root / ".dfr" / "conflicts",
+            require_mount=require_mount, **safety,
         )

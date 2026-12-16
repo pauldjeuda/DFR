@@ -13,9 +13,9 @@ consignées dans `docs/performance.md` (chantiers C3 et C7).
 | F4 | Multi-maître bidirectionnel | M | C2/C7 | `replication.bats` (manuel) | Manuel |
 | F5 | Push temps réel + pull de réconciliation | M | C3/C7 | `tests/unit/test_sync_engine.py` | Partiel |
 | F6 | LWW avec conservation du perdant | M | C2 | — (propriétés en C2) | À faire |
-| F7 | Journalisation de toutes les opérations | M | C6 | `tests/unit/test_web.py` (filtres/export) | Partiel |
+| F7 | Journalisation de toutes les opérations | M | C6 | `tests/unit/test_web.py` (filtres/export) ; C1 journalise `safety_pending`, `root_unavailable`, `review_needed` | Partiel |
 | F8 | Authentification par clés, utilisateur dédié | M | C3 | remplacé par TLS mutuel (C3) | À faire |
-| F9 | Intégrité après réplication | M | C1 | — (SHA-256 systématique en C1) | À faire |
+| F9 | Intégrité après réplication | M | C1 | `test_300_mib_file_is_fully_hashed_without_meta_fallback`, `test_hash_is_streamed_not_loaded_in_memory`, `test_corrupted_transfer_is_rejected_before_it_reaches_the_root` | Couvert (unitaire) |
 | F10 | Redémarrage automatique systemd | M | C5/C7 | scénario 9 de C7 | À faire |
 | F11 | Interface web : état, logs, pause/reprise, resync | M | C6 | `tests/unit/test_web.py` | Partiel |
 | F12 | Installation par `.deb` | S | C5 | CI job `package` (Debian 12) | Partiel |
@@ -39,3 +39,14 @@ consignées dans `docs/performance.md` (chantiers C3 et C7).
 | IT-12 : 30 min sans écho | compteur stable | C7 | — | non mesuré |
 | IT-15 : horloge +5 min | alerte émise | C2/C7 | — | non mesuré |
 | IT-17 : accès non autorisé refusé | refus journalisé | C3 | — | à faire |
+
+## Garde-fous C1 (exigences du prompt, hors dossier de référence)
+
+| Garde-fou | Test |
+|---|---|
+| `list` en lecture seule | `test_remote_list_never_writes_state` |
+| Sentinelle / racine démontée ou vidée | `test_unmounted_root_blocks_everything_and_propagates_nothing`, `test_root_emptied_by_mistake…`, `tests/unit/test_daemon_process.py` |
+| Suppression massive (500 fichiers) | `test_mass_delete_of_500_files_is_held_then_confirmed`, `…cancel_restores…`, `…percentage…`, `…remote_mass_delete…` |
+| Tombstones par acquittement, pair 8 j / 40 j | `test_tombstone_survives_retention…`, `test_peer_offline_40_days…` |
+| SHA-256 des gros fichiers | `test_300_mib_file…` |
+| Répertoires vides | `test_empty_directories_are_created_and_deleted_on_peers` |
