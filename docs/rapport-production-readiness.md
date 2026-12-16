@@ -11,7 +11,7 @@ sont livrés et prouvés (C0 à C3). Les cinq autres (C4 à C8) ne sont pas comm
 | C0 Fondations | [#1](https://github.com/pauldjeuda/DFR/pull/1) | **Livré** (CI de conteneurs non vérifiée ici) | 42 → 49 tests ; suite verte Python 3.10 (Flask 2.0.1) / 3.11 / 3.12 / 3.13 ; migration v0.1.0 → schéma testée ; test de concurrence SQLite |
 | C1 Garde-fous | [#2](https://github.com/pauldjeuda/DFR/pull/2) (base : #1) | **Livré** (unitaire + simulation en processus + démon réel ; conteneurs non vérifiés) | 80 tests ; `docs/securite-des-donnees.md` |
 | C2 Vecteurs de versions | [#3](https://github.com/pauldjeuda/DFR/pull/3) (base : #2) | **Livré** (idem) | 298 tests, dont 200 graines de convergence 2–5 nœuds, horloges ±1 h |
-| C3 Transport TLS mutuel | à ouvrir (base : #3) | **Livré** (unitaire + 3 nœuds réels en processus sur TLS ; conteneurs non vérifiés) | 350 tests (Python 3.10/3.12/3.13), `docs/performance.md`, `docs/protocole-reseau.md` ; SSH/rsync supprimés |
+| C3 Transport TLS mutuel | [#4](https://github.com/pauldjeuda/DFR/pull/4) (base : #3) | **Livré** (unitaire + 3 nœuds réels en processus sur TLS ; conteneurs non vérifiés) | 350 tests (Python 3.10/3.12/3.13), `docs/performance.md`, `docs/protocole-reseau.md` ; SSH/rsync supprimés |
 | C4 Découverte et appairage | — | **Non commencé** | — |
 | C5 Installation zéro configuration | — | **Non commencé** | — |
 | C6 Interface web (14 écrans) et API | — | **Non commencé** | — |
@@ -107,4 +107,4 @@ suivent le format prévu pour `GET /api/status` et `GET /api/safety` (C6), afin 
 1. [#1 — C0 : fondations](https://github.com/pauldjeuda/DFR/pull/1)
 2. [#2 — C1 : garde-fous (relecture attentive de `dfr/daemon.py`)](https://github.com/pauldjeuda/DFR/pull/2)
 3. [#3 — C2 : vecteurs de versions](https://github.com/pauldjeuda/DFR/pull/3)
-4. C3 : transport TLS 1.3 mutuel (lien de la PR ci-dessous, base : `feat/c2-vecteurs-de-versions`)
+4. [#4 — C3 : transport TLS 1.3 mutuel](https://github.com/pauldjeuda/DFR/pull/4) (base : `feat/c2-vecteurs-de-versions`)
