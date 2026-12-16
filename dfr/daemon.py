@@ -15,7 +15,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from logging.handlers import WatchedFileHandler
 from pathlib import Path
 
-from . import clock, safety
+from . import clock, safety, versions
 from .config import Config
 from .state import State
 from .transport import Transport
@@ -259,7 +259,14 @@ class DFRDaemon:
             target = self.config.trash_dir / f"{time.time_ns()}-{rel}"
             target.parent.mkdir(parents=True, exist_ok=True); shutil.copy2(backup, target, follow_symlinks=False)
             backup.unlink()
-        self.state.add_tombstone(rel, clock.now_ns(), self.config.node_id)
+        self.state.add_tombstone(rel, clock.now_ns(), self.config.node_id,
+                                 vv=versions.bump(versions.parse(old["vv"]), self.config.node_id))
+
+    def _tomb_kwargs(self, tomb) -> dict:
+        kwargs = self._confirm_kwargs()
+        vv = versions.parse(tomb["vv"]) if tomb is not None else {}
+        if vv: kwargs["vv"] = vv
+        return kwargs
 
     def _snapshot(self, source: Path, rel: str):
         target = self.config.root / ".dfr" / "versions" / rel
@@ -283,14 +290,14 @@ class DFRDaemon:
             for row in descendants:
                 self._sync_path(row["path"], confirmed=True)
             self._archive_and_trash(rel)
-            tomb = self.state.db.execute("SELECT mtime_ns FROM tombstones WHERE path=?", (rel,)).fetchone()
+            tomb = self.state.tombstone(rel)
             if not tomb:
                 self.state.add_tombstone(rel, clock.now_ns(), self.config.node_id)
-                tomb = self.state.db.execute("SELECT mtime_ns FROM tombstones WHERE path=?", (rel,)).fetchone()
+                tomb = self.state.tombstone(rel)
             for peer_id in self.config.peers:
                 try:
-                    result = self.transport.delete(peer_id, rel, tomb[0] if tomb else clock.now_ns(),
-                                                   **self._confirm_kwargs())
+                    result = self.transport.delete(peer_id, rel, tomb["mtime_ns"] if tomb else clock.now_ns(),
+                                                   **self._tomb_kwargs(tomb))
                     self.retries.pop((peer_id, rel), None)
                     if result.get("deleted") or (not result.get("held") and not result.get("newer") and not result.get("not_empty")):
                         self.state.ack_tombstone(rel, peer_id)
@@ -314,6 +321,11 @@ class DFRDaemon:
         current_digest = self.state.fingerprint(source, rel, force=force_hash)
         if previous and previous["sha256"] != current_digest:
             self.confirmed_peers.pop(rel, None)
+        if previous is None or previous["sha256"] != current_digest:
+            # Modification locale : ce nœud incrémente SON compteur (aucune horloge n'intervient).
+            st0 = source.lstat()
+            self.state.record_file(rel, st0.st_size, st0.st_mtime_ns, current_digest, synced=False, inode=st0.st_ino,
+                                   vv=versions.bump(versions.parse(previous["vv"]) if previous else {}, self.config.node_id))
         for peer_id in self.config.peers:
             try:
                 stat = source.lstat(); digest = current_digest
@@ -324,9 +336,18 @@ class DFRDaemon:
                 remote_hash = remote.get("sha256") if remote.get("exists") else None
                 remote_mtime = int(remote.get("mtime_ns", 0))
                 remote_tomb = remote.get("tombstone")
+                local_vv = self.state.file_vv(rel)
+                remote_vv = versions.parse(remote.get("vv"))
+                tomb_vv = versions.parse(remote_tomb.get("vv")) if remote_tomb else {}
+                if remote_tomb and tomb_vv and local_vv:
+                    tomb_wins = versions.covers(tomb_vv, local_vv)
+                else:
+                    tomb_wins = bool(remote_tomb) and int(remote_tomb["mtime_ns"]) >= stat.st_mtime_ns
+                if remote.get("dirty"):
+                    continue  # le pair n'a pas encore enregistré sa propre modification : on réessaiera (réconciliation)
                 if remote.get("pending_delete"):
                     continue  # le pair a une suppression de ce fichier en attente de confirmation : on n'y touche pas
-                if remote_tomb and int(remote_tomb["mtime_ns"]) >= stat.st_mtime_ns:
+                if remote_tomb and tomb_wins:
                     if not self._remote_deletion_allowed(peer_id, rel, remote_tomb):
                         continue
                     saved = self._copy_conflict(source, rel, self.config.node_id)
@@ -335,27 +356,56 @@ class DFRDaemon:
                                           saved.relative_to(self.config.root).as_posix())
                     trash = self.config.trash_dir / f"{time.time_ns()}-{rel}"
                     trash.parent.mkdir(parents=True, exist_ok=True); shutil.move(str(source), str(trash))
-                    self.state.add_tombstone(rel, int(remote_tomb["mtime_ns"]), remote_tomb["node"])
+                    self.state.add_tombstone(rel, int(remote_tomb["mtime_ns"]), remote_tomb["node"], vv=tomb_vv or None)
                     for batch in self.queued_pushes.values(): batch.pop(rel, None)
                     for other_peer in self.config.peers:
                         if other_peer == peer_id: continue
-                        try: self.transport.delete(other_peer, rel, int(remote_tomb["mtime_ns"]), remote_tomb["node"])
+                        try: self.transport.delete(other_peer, rel, int(remote_tomb["mtime_ns"]), remote_tomb["node"],
+                                                   **({"vv": tomb_vv} if tomb_vv else {}))
                         except Exception as exc: self._peer_error(other_peer, rel, exc)
                     self.log("info", "delete", rel, peer_id, "remote tombstone won")
                     return
                 local_mode = statmod.S_IMODE(stat.st_mode)
                 if remote_hash == digest:
                     self._close_reviews(peer_id, rel)
+                    if remote_vv and local_vv and remote_vv != local_vv:
+                        merged = versions.merge(local_vv, remote_vv)  # même contenu : on s'accorde sur l'histoire commune
+                        if merged != local_vv: self.state.set_vv(rel, merged)
+                        if merged != remote_vv:
+                            self.transport.ssh(peer_id, ["record", rel, digest, str(remote_mtime),
+                                                         str(remote.get("size", stat.st_size)), versions.dump(merged)])
                 if not remote_hash and not remote_tomb and self._withhold_unknown(peer_id, rel, source):
                     continue
                 if remote_hash == digest and int(remote.get("mode", local_mode)) == local_mode:
                     self._confirm_peer(rel, peer_id, digest)
                     continue
-                if remote_hash and old and remote_hash != old["synced_sha256"] and not local_changed and not self.initial_reconcile:
+                if remote_hash and remote_hash != digest and remote_vv and local_vv:
+                    order = versions.compare(local_vv, remote_vv)
+                    if order == "b":  # le pair a vu notre version et l'a modifiée : on reprend la sienne
+                        self._pull(peer_id, rel, remote_hash, vv=remote_vv)
+                        self._confirm_peer(rel, peer_id, self.state.file(rel)["sha256"])
+                        continue
+                    if order in ("concurrent", "equal"):
+                        resolved = versions.bump(versions.merge(local_vv, remote_vv), self.config.node_id)
+                        local_wins = versions.concurrent_winner(stat.st_mtime_ns, self.config.node_id,
+                                                                remote_mtime, peer_id) == "a"
+                        if local_wins:
+                            saved = self.transport.ssh(peer_id, ["save-conflict", rel, self.config.node_id])
+                            self._record_conflict(rel, self.config.node_id, peer_id, stat.st_mtime_ns, remote_mtime,
+                                                  f"remote:{peer_id}:{saved['saved']}")
+                            self.state.set_vv(rel, resolved)
+                        else:
+                            saved = self._copy_conflict(source, rel, self.config.node_id)
+                            self._record_conflict(rel, peer_id, self.config.node_id, remote_mtime, stat.st_mtime_ns,
+                                                  saved.relative_to(self.config.root).as_posix())
+                            self._pull(peer_id, rel, remote_hash, vv=resolved)
+                            continue
+                elif remote_hash and old and remote_hash != old["synced_sha256"] and not local_changed and not self.initial_reconcile:
                     self._pull(peer_id, rel, remote_hash)
                     self._confirm_peer(rel, peer_id, self.state.file(rel)["sha256"])
                     continue
-                if remote_hash and (old is None or remote_hash != old["synced_sha256"]):
+                if not (remote_vv and local_vv) and remote_hash and remote_hash != digest and (
+                        old is None or remote_hash != old["synced_sha256"]):
                     local_wins = stat.st_mtime_ns > remote_mtime or (stat.st_mtime_ns == remote_mtime and self.config.node_id < peer_id)
                     if local_wins:
                         saved = self.transport.ssh(peer_id, ["save-conflict", rel, self.config.node_id])
@@ -412,7 +462,8 @@ class DFRDaemon:
             if not (path.is_dir() and not path.is_symlink()) and path.lstat().st_mtime_ns > int(tomb["mtime_ns"]):
                 continue  # la modification locale l'emporte : rien ne sera supprimé
             for sub in self._expand_deletions([rel]):
-                items.append({"path": sub, "mtime_ns": int(tomb["mtime_ns"]), "node": str(tomb["node"])})
+                items.append({"path": sub, "mtime_ns": int(tomb["mtime_ns"]), "node": str(tomb["node"]),
+                              "vv": tomb.get("vv") if sub == rel else None})
                 owners[sub] = rel
         if not items:
             return set()
@@ -519,7 +570,9 @@ class DFRDaemon:
                     if row is not None and row["kind"] == "dir":
                         self.transport.mkdir(peer, rel)
                     elif target.exists() or target.is_symlink():
-                        os.utime(target, None, follow_symlinks=False)  # une modification récente l'emporte sur la suppression
+                        os.utime(target, None, follow_symlinks=False)
+                        # « Annuler » = nouvelle modification de notre part : elle l'emporte sur la suppression du pair.
+                        self.state.set_vv(rel, versions.bump(self.state.file_vv(rel), self.config.node_id))
                         self.pending[rel] = time.monotonic()
                     restored += 1
             except Exception as exc:
@@ -698,14 +751,15 @@ class DFRDaemon:
             raise RuntimeError("empreinte différente après transfert : le fichier sera redemandé")
         return temp
 
-    def _pull(self, peer_id, rel, expected=None):
+    def _pull(self, peer_id, rel, expected=None, vv=None):
         source = self.safe_path(rel)
         old_digest = self.state.fingerprint(source, rel) if source.exists() or source.is_symlink() else None
         temp = self._fetch(peer_id, rel, expected)
         source.parent.mkdir(parents=True, exist_ok=True)
         temp.replace(source)
         stat = source.lstat(); digest = self.state.fingerprint(source, rel, force=True)
-        self._snapshot(source, rel); self.state.record_file(rel, stat.st_size, stat.st_mtime_ns, digest, synced=False, inode=stat.st_ino)
+        self._snapshot(source, rel)
+        self.state.record_file(rel, stat.st_size, stat.st_mtime_ns, digest, synced=False, inode=stat.st_ino, vv=vv)
         previous_confirmed = self.confirmed_peers.pop(rel, set()) if old_digest != digest else set()
         for other_peer, batch in self.queued_pushes.items():
             if rel in batch: batch[rel] = (digest, stat.st_mtime_ns, stat.st_size, statmod.S_IMODE(stat.st_mode))
@@ -823,6 +877,7 @@ class DFRDaemon:
         path = self.safe_path(rel)
         mtime_ns = int(tombstone["mtime_ns"])
         node = str(tombstone["node"])
+        t_vv = versions.parse(tombstone.get("vv"))
         current = self.state.db.execute(
             "SELECT mtime_ns,node FROM tombstones WHERE path=?", (rel,)
         ).fetchone()
@@ -841,8 +896,9 @@ class DFRDaemon:
                 if any(os.scandir(path)):
                     return
                 path.rmdir()
-            elif st.st_mtime_ns > mtime_ns:
-                self.pending[rel] = time.monotonic()
+            elif ((not versions.covers(t_vv, self.state.file_vv(rel))) if (t_vv and self.state.file_vv(rel))
+                  else st.st_mtime_ns > mtime_ns):
+                self.pending[rel] = time.monotonic()  # modification plus récente que la suppression : elle est conservée
                 return
             else:
                 trash = self.config.trash_dir / f"{time.time_ns()}-{rel}"
@@ -853,7 +909,7 @@ class DFRDaemon:
             self.state.db.execute("DELETE FROM files WHERE path=?", (rel,))
             self.state.db.commit()
         else:
-            self.state.add_tombstone(rel, mtime_ns, node)
+            self.state.add_tombstone(rel, mtime_ns, node, vv=t_vv or None)
 
         for batch in self.queued_pushes.values():
             batch.pop(rel, None)
@@ -862,7 +918,8 @@ class DFRDaemon:
             if other_peer == peer_id:
                 continue
             try:
-                result = self.transport.delete(other_peer, rel, mtime_ns, node, **self._confirm_kwargs())
+                result = self.transport.delete(other_peer, rel, mtime_ns, node, **self._confirm_kwargs(),
+                                               **({"vv": t_vv} if t_vv else {}))
                 if result.get("newer"):
                     self.pending[rel] = time.monotonic()
                 elif not result.get("held") and not result.get("not_empty"):
@@ -952,16 +1009,20 @@ class DFRDaemon:
                 if rel in awaiting: continue  # suppression locale en attente : on ne retélécharge pas en douce
                 try:
                     self.safe_path(rel)
-                    tomb = self.state.db.execute("SELECT mtime_ns,node FROM tombstones WHERE path=?", (rel,)).fetchone()
+                    tomb = self.state.tombstone(rel)
                     is_dir = metadata.get("type") == "dir"
-                    if tomb and (is_dir or int(tomb[0]) >= int(metadata.get("mtime_ns", 0))):
-                        self.transport.delete(peer_id, rel, int(tomb["mtime_ns"]), tomb["node"])
+                    t_vv = versions.parse(tomb["vv"]) if tomb else {}
+                    m_vv = versions.parse(metadata.get("vv"))
+                    tomb_wins = bool(tomb) and (is_dir or (versions.covers(t_vv, m_vv) if t_vv and m_vv
+                                                           else int(tomb["mtime_ns"]) >= int(metadata.get("mtime_ns", 0))))
+                    if tomb_wins:
+                        self.transport.delete(peer_id, rel, int(tomb["mtime_ns"]), tomb["node"], **self._tomb_kwargs(tomb))
                     elif is_dir:
                         if not review: self._pull_dir(peer_id, rel); local_paths.add(rel)
                     elif review or self._review_open(peer_id, rel):
                         self._review_file(peer_id, rel, metadata)
                     else:
-                        self._pull(peer_id, rel, metadata.get("sha256"))
+                        self._pull(peer_id, rel, metadata.get("sha256"), vv=m_vv or None)
                         local_paths.add(rel)
                         self._sync_path(rel)
                         self.log("info", "bootstrap_receive", rel, peer_id, "ok")

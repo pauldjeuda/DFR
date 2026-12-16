@@ -9,7 +9,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from . import clock
+from . import clock, versions
 
 # --- Migrations de schéma -------------------------------------------------
 # `PRAGMA user_version` porte la version du schéma. Toute évolution ajoute une
@@ -51,7 +51,16 @@ CREATE TABLE delete_window(id INTEGER PRIMARY KEY, ts REAL NOT NULL, origin TEXT
 CREATE TABLE tombstone_acks(path TEXT NOT NULL, peer TEXT NOT NULL, ts REAL NOT NULL, PRIMARY KEY(path, peer))
 """
 
-MIGRATIONS: list[str] = [SCHEMA_V1, SCHEMA_V2]
+# v3 (chantier C2) : vecteurs de versions. L'état existant est initialisé à {"_init":1} sur tous les nœuds :
+# des versions identiques de part et d'autre restent « égales », des contenus différents deviennent « concurrents ».
+SCHEMA_V3 = """
+ALTER TABLE files ADD COLUMN vv TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE tombstones ADD COLUMN vv TEXT NOT NULL DEFAULT '{}';
+UPDATE files SET vv='{"_init":1}';
+UPDATE tombstones SET vv='{"_init":1}'
+"""
+
+MIGRATIONS: list[str] = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3]
 SCHEMA_VERSION = len(MIGRATIONS)
 
 
@@ -201,24 +210,52 @@ class State:
         return self.db.execute("SELECT * FROM files WHERE path=?", (rel,)).fetchone()
 
     def record_file(self, rel: str, size: int, mtime_ns: int, digest: str, *, synced: bool = True, origin: str = "",
-                    inode: int = 0, kind: str = "file"):
+                    inode: int = 0, kind: str = "file", vv: dict | None = None):
         with self.db.transaction():
-            self.db.execute("""INSERT INTO files(path,size,mtime_ns,sha256,synced_sha256,origin,updated,inode,kind)
-              VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(path) DO UPDATE SET size=excluded.size,
+            existing = self.db.execute("SELECT vv FROM files WHERE path=?", (rel,)).fetchone()
+            vector = versions.dump(vv) if vv is not None else (existing["vv"] if existing else "{}")
+            self.db.execute("""INSERT INTO files(path,size,mtime_ns,sha256,synced_sha256,origin,updated,inode,kind,vv)
+              VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(path) DO UPDATE SET size=excluded.size,
               mtime_ns=excluded.mtime_ns,sha256=excluded.sha256,
               synced_sha256=CASE WHEN ? THEN excluded.sha256 ELSE files.synced_sha256 END,
-              origin=excluded.origin,updated=excluded.updated,inode=excluded.inode,kind=excluded.kind""",
-              (rel, size, mtime_ns, digest, digest if synced else None, origin, clock.now(), inode, kind, int(synced)))
+              origin=excluded.origin,updated=excluded.updated,inode=excluded.inode,kind=excluded.kind,vv=excluded.vv""",
+              (rel, size, mtime_ns, digest, digest if synced else None, origin, clock.now(), inode, kind, vector, int(synced)))
             self.db.execute("DELETE FROM tombstones WHERE path=?", (rel,))
 
-    def add_tombstone(self, rel: str, mtime_ns: int, node: str):
+    def add_tombstone(self, rel: str, mtime_ns: int, node: str, vv: dict | None = None):
+        """Enregistre une suppression. Entre deux tombstones : le vecteur qui domine gagne ; à défaut (concurrents ou
+        inconnus) mtime le plus récent puis plus petit identifiant de nœud."""
         with self.db.transaction():
-            self.db.execute("""INSERT INTO tombstones(path,mtime_ns,node,created) VALUES(?,?,?,?)
-              ON CONFLICT(path) DO UPDATE SET mtime_ns=excluded.mtime_ns,node=excluded.node,created=excluded.created
-              WHERE excluded.mtime_ns>tombstones.mtime_ns
-                 OR (excluded.mtime_ns=tombstones.mtime_ns AND excluded.node<tombstones.node)""",
-              (rel, mtime_ns, node, clock.now()))
+            current = self.db.execute("SELECT mtime_ns,node,vv FROM tombstones WHERE path=?", (rel,)).fetchone()
+            new_vv = vv if vv is not None else {}
+            replace = current is None
+            if current is not None:
+                cur_vv = versions.parse(current["vv"])
+                order = versions.compare(new_vv, cur_vv) if new_vv and cur_vv else "concurrent"
+                if order == "a":
+                    replace = True
+                elif order == "concurrent":
+                    replace = (mtime_ns > current["mtime_ns"]
+                               or (mtime_ns == current["mtime_ns"] and node < current["node"]))
+                    if replace and new_vv and cur_vv:
+                        new_vv = versions.merge(new_vv, cur_vv)
+            if replace:
+                self.db.execute("""INSERT INTO tombstones(path,mtime_ns,node,created,vv) VALUES(?,?,?,?,?)
+                  ON CONFLICT(path) DO UPDATE SET mtime_ns=excluded.mtime_ns,node=excluded.node,
+                  created=excluded.created,vv=excluded.vv""",
+                  (rel, mtime_ns, node, clock.now(), versions.dump(new_vv)))
             self.db.execute("DELETE FROM files WHERE path=?", (rel,))
+
+    def set_vv(self, rel: str, vv: dict) -> None:
+        with self.db.transaction():
+            self.db.execute("UPDATE files SET vv=? WHERE path=?", (versions.dump(vv), rel))
+
+    def file_vv(self, rel: str) -> dict:
+        row = self.file(rel)
+        return versions.parse(row["vv"]) if row else {}
+
+    def tombstone(self, rel: str):
+        return self.db.execute("SELECT mtime_ns,node,vv FROM tombstones WHERE path=?", (rel,)).fetchone()
 
     def log(self, node: str, level: str, event: str, path: str = "", peer: str = "", result: str = "", duration_ms: int = 0, size: int = 0, detail: str = ""):
         self.db.execute("INSERT INTO operations(ts,level,node,event,path,peer,result,duration_ms,bytes,detail) VALUES(?,?,?,?,?,?,?,?,?,?)",

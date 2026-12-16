@@ -11,7 +11,7 @@ import os
 import shutil
 from pathlib import Path
 
-from dfr import safety
+from dfr import safety, versions
 from dfr.cli import remote
 from dfr.config import Config
 from dfr.daemon import DFRDaemon
@@ -53,9 +53,9 @@ class SimTransport:
     def mkdir(self, peer_id, rel): return self.ssh(peer_id, ["mkdir", rel])
     def rename(self, peer_id, old, new): return self.ssh(peer_id, ["apply-rename", old, new, self.node.name])
 
-    def delete(self, peer_id, rel, mtime_ns, origin_node=None, confirmed=False):
-        args = ["apply-delete", rel, str(mtime_ns), origin_node or self.node.name]
-        if confirmed: args.append("1")
+    def delete(self, peer_id, rel, mtime_ns, origin_node=None, confirmed=False, vv=None):
+        args = ["apply-delete", rel, str(mtime_ns), origin_node or self.node.name, "1" if confirmed else "0"]
+        if vv: args.append(versions.dump(vv))
         return self.ssh(peer_id, args)
 
     def peer_status(self, peer_id):
@@ -75,7 +75,8 @@ class SimTransport:
             shutil.copy2(src, tmp, follow_symlinks=False)
             self.bytes_sent += size
             tmp.replace(dst)
-            remote(peer.config, "record", [rel, digest, str(mtime_ns), str(size)])
+            remote(peer.config, "record", [rel, digest, str(mtime_ns), str(size),
+                                           versions.dump(self.node.daemon.state.file_vv(rel))])
 
 
 class Node:

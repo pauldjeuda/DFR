@@ -475,7 +475,7 @@ key = /k
         Config.load(p)
 
 
-def test_migration_v1_to_v2_keeps_data(tmp_path):
+def test_migration_v1_keeps_data_and_initialises_later_columns(tmp_path):
     from tests.unit.test_state_migrations import V010_SCHEMA
     db = tmp_path / "s.db"
     raw = sqlite3.connect(db)
@@ -484,9 +484,10 @@ def test_migration_v1_to_v2_keeps_data(tmp_path):
     raw.execute("INSERT INTO conflicts(ts,path,winner,loser,winner_mtime,loser_mtime,saved_path) VALUES(1,'a','x','y',1,2,'p')")
     raw.execute("PRAGMA user_version=1"); raw.commit(); raw.close()
     with State(db) as st:
-        assert st.schema_version() == 2
+        from dfr.state import SCHEMA_VERSION
+        assert st.schema_version() == SCHEMA_VERSION
         row = st.file("a.txt")
-        assert (row["kind"], row["inode"], row["sha256"]) == ("file", 0, "abc")
+        assert (row["kind"], row["inode"], row["sha256"], row["vv"]) == ("file", 0, "abc", '{"_init":1}')
         assert st.db.execute("SELECT kind,status FROM conflicts").fetchone()[:] == ("conflict", "open")
         assert st.db.execute("SELECT count(*) FROM pending_deletes").fetchone()[0] == 0
 

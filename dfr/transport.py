@@ -8,7 +8,7 @@ import shlex
 import subprocess
 import time
 
-from . import clock
+from . import clock, versions
 
 
 class Transport:
@@ -62,16 +62,18 @@ class Transport:
             try:
                 remote_hash = self.ssh(peer_id, ["hash", rel])
                 if remote_hash.get("sha256") != digest: raise RuntimeError("empreinte distante différente après transfert")
-                self.ssh(peer_id, ["record", rel, digest, str(mtime_ns), str(size)])
+                self.ssh(peer_id, ["record", rel, digest, str(mtime_ns), str(size),
+                                   versions.dump(self.state.file_vv(rel))])
                 self.logger("info", "sync_push", rel, peer_id, "ok", elapsed, size)
             except Exception as exc:
                 self.logger("error", "sync_verify_error", rel, peer_id, "failed", elapsed, size, str(exc))
                 raise
         self.state.db.execute("UPDATE peers SET online=1,last_success=?,last_error='' WHERE id=?", (clock.now(), peer_id)); self.state.db.commit()
 
-    def delete(self, peer_id: str, rel: str, mtime_ns: int, origin_node: str | None = None, confirmed: bool = False):
-        args = ["apply-delete", rel, str(mtime_ns), origin_node or self.config.node_id]
-        if confirmed: args.append("1")
+    def delete(self, peer_id: str, rel: str, mtime_ns: int, origin_node: str | None = None, confirmed: bool = False,
+               vv: dict | None = None):
+        args = ["apply-delete", rel, str(mtime_ns), origin_node or self.config.node_id, "1" if confirmed else "0"]
+        if vv: args.append(versions.dump(vv))
         return self.ssh(peer_id, args)
 
     def mkdir(self, peer_id: str, rel: str):
