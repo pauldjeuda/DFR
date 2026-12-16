@@ -136,11 +136,23 @@ class Session:
         part = self._part("recv", rel, sha)
         return {"partial": part.stat().st_size if part.exists() else 0}, None
 
-    def _check_replaceable(self, state, rel, p, incoming_sha):
+    def _check_replaceable(self, state, rel, p, incoming_sha, entry=None):
         """Refuse d'écraser une modification locale que le démon n'a pas encore enregistrée."""
         if p.is_dir() and not p.is_symlink():
             raise OpError("un dossier existe déjà à cet emplacement", "conflict")
         if not (p.exists() or p.is_symlink()):
+            if state.file(rel) is not None:
+                # Fichier connu mais absent du disque : l'utilisateur vient de le supprimer et le démon n'a pas encore
+                # enregistré la suppression. L'accepter ressusciterait le fichier (C7) ; l'émetteur réessaiera ensuite.
+                raise OpError("ce fichier vient d'être supprimé ici et la suppression n'est pas encore prise en compte", "busy")
+            tomb = state.tombstone(rel)
+            if tomb is not None and entry is not None:
+                # L'émetteur a décidé avant que cette suppression existe : si elle couvre la version envoyée, elle l'emporte.
+                tomb_vv, entry_vv = versions.parse(tomb["vv"]), versions.parse(entry.get("vv"))
+                covered = (versions.covers(tomb_vv, entry_vv) if tomb_vv and entry_vv
+                           else int(tomb["mtime_ns"]) >= int(entry.get("mtime_ns", 0)))
+                if covered:
+                    raise OpError("ce fichier a été supprimé ici entre-temps ; la suppression l'emporte", "busy")
             return
         disk = state.fingerprint(p, rel)
         if disk == incoming_sha:
@@ -163,7 +175,7 @@ class Session:
         if own:
             state = State(self.config.state_db)
         try:
-            self._check_replaceable(state, rel, p, sha)
+            self._check_replaceable(state, rel, p, sha, entry)
             cli.remote(self.config, "begin-apply", [rel, sha, str(mtime_ns)], state)
             p.parent.mkdir(parents=True, exist_ok=True)
             os.replace(part, p)

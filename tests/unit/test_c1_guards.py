@@ -337,6 +337,11 @@ def test_peer_offline_40_days_returns_files_go_to_review_not_to_the_cluster(clus
     a.daemon.transport.offline.add("node-b")
     a.remove("old.txt"); a.tick()
     b.write("brand-new.txt", "written offline")  # B crée un fichier pendant son absence
+    # Le démon de B enregistre le fichier (un fichier non enregistré est « dirty » et n'est pas récupéré par un pair) mais
+    # B est supposé coupé du réseau : rien n'est poussé.
+    b.daemon.pending.clear()
+    b.daemon._process_due_paths(["brand-new.txt"])
+    b.daemon.queued_pushes.clear()
     for _ in range(4):
         fake_clock(days=10)
         a.reconcile()  # tentatives échouées : last_success reste ancien
