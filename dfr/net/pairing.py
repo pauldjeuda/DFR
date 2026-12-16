@@ -11,6 +11,7 @@ import secrets
 import socket
 import socketserver
 import threading
+import time
 
 from .. import clock
 from . import certs
@@ -65,7 +66,7 @@ class PairingHost:
             self._close()
             self.code, self.expires, self.attempts = new_code(), clock.now() + CODE_TTL, 0
             try:
-                self._tcp = _TCP(("0.0.0.0", self.config.pair_port), _Handler)
+                self._tcp = self._bind()
             except OSError as exc:
                 self.code = None
                 raise PairingError(f"impossible d'ouvrir le port d'appairage {self.config.pair_port} : "
@@ -73,6 +74,17 @@ class PairingHost:
             self._tcp.owner = self
             threading.Thread(target=self._tcp.serve_forever, daemon=True, name="dfr-pair").start()
             return {"code": self.code, "expires_in": CODE_TTL, "port": self._tcp.server_address[1]}
+
+    def _bind(self):
+        """La fermeture de l'ancien port est asynchrone : on réessaie brièvement (trouvé en qualification C7)."""
+        end = time.monotonic() + 3.0
+        while True:
+            try:
+                return _TCP(("0.0.0.0", self.config.pair_port), _Handler)
+            except OSError:
+                if time.monotonic() >= end:
+                    raise
+                time.sleep(0.05)
 
     def _close(self):
         self.code = None

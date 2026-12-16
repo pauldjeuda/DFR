@@ -1,7 +1,7 @@
 # Rapport de préparation à la production — DFR (état d'avancement)
 
 **Ce rapport est volontairement honnête : la mission complète (C0 à C8) n'est PAS terminée.** Sept chantiers sur neuf
-sont livrés et prouvés (C0 à C5). C6 est livré avec des écarts de rendu assumés (voir ci-dessous) ; C7 et C8 ne sont pas commencés. DFR n'est donc **pas** encore
+sont livrés et prouvés (C0 à C5). C6 est livré avec des écarts de rendu assumés (voir ci-dessous) ; C7 est livré **partiellement** (voir `docs/qualification.md` : seuils mémoire/CPU non tenus, 4 scénarios et la matrice de distributions non exécutés) ; C8 n'est pas commencé. DFR n'est donc **pas** encore
 « installable en un seul `.deb` par un non-initié » : le produit fini décrit dans la mission n'existe pas à ce jour.
 
 ## 1. Chantiers → PR → état → preuves
@@ -15,7 +15,7 @@ sont livrés et prouvés (C0 à C5). C6 est livré avec des écarts de rendu ass
 | C4 Découverte et appairage | [#5](https://github.com/pauldjeuda/DFR/pull/5) (base : #4) | **Livré** (unitaire + 2 vrais démons ; réseau multicast réel non vérifié) | 369 tests ; SPAKE2 P-256, `docs/protocole-reseau.md` |
 | C5 Installation zéro configuration | [#6](https://github.com/pauldjeuda/DFR/pull/6) (base : #5) | **Livré** (paquet construit, installé, réinstallé et purgé pour de vrai sur Ubuntu 24.04 ; sans systemd actif) | `docs/architecture-decisions.md` (C5) |
 | C6 Interface web (14 écrans) et API | [#7](https://github.com/pauldjeuda/DFR/pull/7) (base : #6) | **Livré avec écarts** : 14 écrans, API, protections ; seuil de régression visuelle cible (4,0) **non atteint** sur aucun écran | 455 tests unitaires (3.13), 78 sur 3.10 ; 4 tests e2e (Playwright + axe-core : 0 violation) ; `docs/ui-ecarts-design.md` |
-| C7 Qualification pannes/charge/distributions | — | **Non commencé** (Docker indisponible dans l'environnement de travail) | — |
+| C7 Qualification pannes/charge/distributions | [#8](https://github.com/pauldjeuda/DFR/pull/8) (base : #7) | **Livré partiellement** : 10 des 14 scénarios exécutés (processus réels, Ubuntu 24.04 seulement) ; **non exécutés** : 9 (systemd), 10 (mise à niveau), 13 (parcours Playwright 2 conteneurs), 14 (groupe `dfr`) et la matrice 4 distributions (pas de démon Docker). **Seuils mémoire (72–78 Mio pour < 50) et CPU au repos (14 % pour < 2 %) à 10 000 fichiers NON tenus** (inchangés) | `docs/qualification.md`, `docs/performance.md` ; 2 défauts réels corrigés (appairage consécutif, inventaire > 1 Mio) + message « disque plein » ; 1 limite connue ouverte (suppression dans la seconde suivant l'arrivée d'un fichier) |
 | C8 Conformité, documentation, release | — | **Non commencé** (licence non fournie) | — |
 
 Les PR sont **empilées** : #2 repose sur #1, #3 sur #2. Aucune n'a été fusionnée, aucun tag n'a été créé.
@@ -31,7 +31,8 @@ Voir `docs/exigences-trace.md` (maintenu au fil des chantiers). Résumé :
 | F3 (delta), F8 (clés SSH → TLS) | **Couverts** (C3) : ≈ 1,0 Mio transféré pour 1 Gio avec 1 Mio modifié ; TLS mutuel testé en négatif |
 | F10 (systemd) | Configuré (`Restart=always`), **non éprouvé** (aucun systemd actif ici ; C7) |
 | F13 (alertes) | Notifications de bureau livrées (C5) ; écran d'alertes en C6 |
-| Latence < 2 s / < 5 s, CPU < 2 %, mémoire < 50 Mo à 10 000 fichiers | **Non mesurés** (C7). Aucun seuil n'a été modifié. |
+| Latence < 2 s / < 5 s | **Tenue** (médiane 0,25 s, max 0,28 s) |
+| CPU < 2 %, mémoire < 50 Mo à 10 000 fichiers | **Mesurés en C7 : NON tenus** (14 % et 72–78 Mio). Aucun seuil n'a été modifié ; correctifs proposés dans `docs/performance.md`. |
 | Couverture | 52 % au départ → **80 %** global (`dfr/net` 87–100 %, `transport.py` 92 %, `daemon.py` ≈ 67 %) (cible du projet : ≥ 85 % hors `webserver.py` : **non atteinte**, surtout `daemon.py`, `watcher.py`, `service.py`) |
 
 ## 3. Écrans du design (01–14)
@@ -68,8 +69,9 @@ suivent le format prévu pour `GET /api/status` et `GET /api/safety` (C6), afin 
   démon Docker ici). Python 3.10 + Flask 2.0.1 (version d'Ubuntu 22.04) a été exécuté localement à la place.
 * Tout test multi-nœuds réel (3 conteneurs), coupure réseau, disque plein, `kill -9`, débordement inotify, installation,
   mise à niveau et purge du `.deb`, `systemd-analyze`, `lintian`, `shellcheck` sur les nouveaux fichiers.
-* Mesures de performance (aucune).
-* Scénarios `tests/integration/*` (Docker) : **obsolètes**, ciblent l'ancien transport SSH ; à réécrire en C7. La CI
+* Mesures de performance : un seul passage, une seule distribution, boucle locale (voir `docs/performance.md`).
+* C7 : scénarios 9, 10, 13, 14 et matrice Debian 12/13 × Ubuntu 22.04/24.04 (`tests/integration/run-matrix.sh`, job CI manuel `qualification`) **jamais exécutés**.
+* Anciens scénarios SSH/rsync : supprimés et remplacés en C7 par `tests/qualification/` (jamais lancés sous Docker). La CI
   `package` a été adaptée (dépendance `python3-cryptography`, plus de `dfr-setup-ssh`) mais n'a pas été exécutée.
 * Comparaison de performance avec l'ancien transport : partiellement estimée (appels SSH par fichier extrapolés), voir `docs/performance.md`.
 * Pare-feu : le port TCP 7420 doit être ouvert entre nœuds ; DFR ne modifie jamais le pare-feu (détection : C4).

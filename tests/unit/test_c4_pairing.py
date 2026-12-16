@@ -366,3 +366,15 @@ def test_revoked_peer_is_cut_off_on_a_live_connection(tmp_path):
             a.transport.peer_status("node-b")
     finally:
         a.stop(); b.stop()
+
+
+def test_second_code_can_be_started_right_after_a_pairing_without_address_in_use(two):
+    """Régression trouvée en qualification C7 : fermer l'ancien port d'appairage est asynchrone."""
+    host = PairingHost(two[0].config)
+    try:
+        for _ in range(5):
+            host.start()
+            host.stop()
+        assert host.start()["port"] == two[0].config.pair_port
+    finally:
+        host.stop()

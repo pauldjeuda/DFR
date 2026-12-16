@@ -124,7 +124,18 @@ class Transport:
         return result
 
     def list(self, peer_id: str):
-        result = self.call(peer_id, ["list"])
+        """Inventaire complet du pair, reconstitué page par page (une trame est limitée à 1 Mio)."""
+        files, tombstones, result = [], [], {}
+        for what, bucket in (("files", files), ("tombs", tombstones)):
+            after = ""
+            while True:
+                page = self.call(peer_id, ["list", after, "", what], timeout=60)
+                result = {**result, **{k: v for k, v in page.items() if k not in ("files", "tombstones", "next")}}
+                bucket.extend(page.get("files" if what == "files" else "tombstones", []))
+                after = page.get("next")
+                if not after:
+                    break
+        result = {**result, "files": files, "tombstones": tombstones}
         self._clock(peer_id, result)
         return result
 
