@@ -89,7 +89,17 @@ Diagnostic complémentaire (journal `reconcile_pass`, ajouté : durée, CPU et p
   le moment (pic pendant les passages complets). Le seuil de 50 Mo ne laisse que ≈ 9 Mio pour l'inventaire : il n'est pas
   atteignable sans changer l'architecture (inventaire par pages) ou sans relever le seuil, *décision du propriétaire* — non modifié.
 
-Reste à faire : élucider pourquoi les empreintes divergent encore après la convergence ; pagination de l'inventaire.
+**Pagination de l'inventaire (demandée) : déjà en place** sur le fil (`list` par pages, `next`) depuis la correction de la trame
+de 1 Mio ; elle borne la trame, pas le RSS. Mesure en processus (5 000 fichiers, `tracemalloc`) : un passage complet fait
+monter le pic Python de ≈ 10 Mio, et `malloc_trim(0)` rend l'essentiel du RSS gagné : le surplus est donc **transitoire**
+(allocateur), pas de la donnée vivante. J'ai essayé `gc.collect()` + `malloc_trim(0)` en fin de passage sur 3 démons réels :
+RSS 66 / 59 / 68 Mio (contre 64 / 53 / 56 sans), CPU 2,4 / 2,6 / 3,0 % — **aucun gain mesurable** ; changement abandonné
+(non livré). Le RSS relevé 93 s après le début vient surtout de la rafale d'indexation initiale (la première passe coûte
+≈ 20 s de CPU et se fait pendant la rafale), pas d'un passage de réconciliation.
+
+Reste à faire : élucider pourquoi les empreintes divergent encore après la convergence (un passage non rapide de 6 à 21 s de
+CPU tombe dans la fenêtre) ; réduire l'empreinte mémoire de la rafale initiale (files `pending`/`queued_pushes`, threads) —
+à profiler avec `tracemalloc` dans un vrai démon avant toute modification.
 
 ## Lecture honnête et correctifs proposés (non implémentés dans C7)
 
