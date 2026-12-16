@@ -1,0 +1,12 @@
+{% extends "base.html" %}{% block title %}Activité{% endblock %}
+{% block content %}
+<div class="head"><div><h1>Activité</h1><p class="small">Tout ce que DFR a fait, du plus récent au plus ancien.</p></div>
+<div class="row"><a class="btn sec" id="exp-csv" href="/api/logs/export?format=csv" download>{{ icon("download","sm") }} Exporter (tableur)</a><a class="btn sec" id="exp-json" href="/api/logs/export?format=json" download>Exporter (JSON)</a></div></div>
+<section class="card"><form class="filters" id="filters" aria-label="Filtres">
+ <div class="field"><label for="f-q">Fichier</label><input type="search" id="f-q" placeholder="Nom contenant…"></div>
+ <div class="field"><label for="f-period">Période</label><select id="f-period"><option value="86400">Dernières 24 h</option><option value="604800">7 jours</option><option value="2592000">30 jours</option><option value="0">Tout</option></select></div>
+ <div class="field"><label for="f-peer">Appareil</label><select id="f-peer"><option value="">Tous</option></select></div>
+ <div class="field"><label for="f-level">Niveau</label><select id="f-level"><option value="">Tous</option><option value="info">Information</option><option value="warning">Attention</option><option value="error">Erreur</option></select></div></form>
+<div class="table-wrap"><table class="t"><caption class="sr-only">Journal d’activité</caption><thead><tr><th scope="col">Date</th><th scope="col">Niveau</th><th scope="col">Action</th><th scope="col">Fichier</th><th scope="col">Appareil</th><th scope="col">Par</th></tr></thead><tbody id="rows"></tbody></table></div>
+<div id="log-empty"></div><nav class="pager" aria-label="Pagination"><button class="btn sec" id="prev" type="button">Précédent</button><span class="small" id="pageinfo"></span><button class="btn sec" id="next" type="button">Suivant</button></nav></section>
+{% endblock %}

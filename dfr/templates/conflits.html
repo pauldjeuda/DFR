@@ -1,0 +1,6 @@
+{% extends "base.html" %}{% block title %}Conflits{% endblock %}
+{% block content %}
+<div class="head"><div><h1>Conflits à revoir</h1><p class="small">Deux appareils ont modifié le même fichier en même temps. Rien n’est perdu : chaque version est conservée.</p></div></div>
+<div class="cols"><aside class="card side" style="flex-basis:320px" aria-labelledby="h-list"><div class="row" style="justify-content:space-between;align-items:center"><h2 id="h-list">À revoir</h2><span class="chip" id="count">0</span></div><ul class="stack" id="list" style="list-style:none;padding:0;margin:14px 0 0"></ul></aside>
+<section class="grow" id="detail" aria-live="polite"></section></div>
+{% endblock %}

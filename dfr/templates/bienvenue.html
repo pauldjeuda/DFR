@@ -1,0 +1,9 @@
+{% extends "_wizard.html" %}{% block title %}Bienvenue{% endblock %}
+{% block wizard %}
+<h1 style="font-size:24px">Comment doit-on vous appeler ?</h1><p class="small" style="margin:6px 0 18px">Ce nom apparaît dans l’historique et sur vos autres appareils.</p>
+<form id="form" class="stack" novalidate>
+<div class="row" style="align-items:flex-end;flex-wrap:nowrap"><span class="ava" id="ava" style="width:72px;height:72px;font-size:22px" aria-hidden="true">··</span><div class="field" style="flex:1"><label for="name">Votre nom</label><input type="text" id="name" maxlength="40" autocomplete="name" required></div></div>
+<div class="field"><span class="label" id="lbl-col">Couleur de votre profil</span><div class="swatches" id="swatches" role="radiogroup" aria-labelledby="lbl-col"></div></div>
+<div class="notice">{{ icon("info","sm") }}<p class="small" style="color:var(--ink)"><strong>Pas de mot de passe.</strong> DFR s’ouvre directement sur cet ordinateur : toute personne qui utilise cette session peut le configurer.</p></div>
+<div id="err" role="alert" class="danger-t"></div><button class="btn lg" type="submit" style="width:100%">Continuer {{ icon("arrow","sm") }}</button></form>
+{% endblock %}

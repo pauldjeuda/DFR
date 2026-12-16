@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% block title %}Ajouter un appareil{% endblock %}
+{% block content %}
+<div class="head"><div><h1>Ajouter un appareil</h1><p class="small">Reliez un autre ordinateur en quelques secondes. Aucune donnée n’est partagée avant la vérification du code.</p></div></div>
+<ol class="steps" aria-label="Étapes"><li id="s1" aria-current="step"><b>1</b> Choisir</li><li id="s2"><b>2</b> Saisir le code</li><li id="s3"><b>3</b> Terminé</li></ol>
+<div class="cols"><section class="card grow" id="step-area" aria-live="polite"></section>
+<aside class="sage side"><h2>Deux façons de faire</h2><p style="margin-top:8px">Sur l’un des ordinateurs, choisissez « Afficher un code ». Sur l’autre, choisissez cet ordinateur dans la liste et saisissez le code à 6 chiffres. Le code est valable 5 minutes.</p></aside></div>
+{% endblock %}

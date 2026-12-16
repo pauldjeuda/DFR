@@ -21,7 +21,7 @@ dfr-web = "dfr.webserver:main"
 include = ["dfr*"]
 
 [tool.setuptools.package-data]
-dfr = ["templates/*.html", "static/*.css", "static/*.js"]
+dfr = ["templates/*.html", "static/*.css", "static/*.js", "static/*.svg", "static/fonts/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests/unit"]

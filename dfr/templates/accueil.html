@@ -1,0 +1,26 @@
+{% extends "base.html" %}{% block title %}Accueil{% endblock %}
+{% block content %}
+<div class="head"><h1>Accueil</h1>
+  <div class="row"><span class="chip big" id="state-chip" role="status">{{ icon("sync","sm") }}<span>Chargement…</span></span></div></div>
+<div class="stats" id="stats" aria-label="Chiffres clés"><div class="skel" style="height:96px"></div><div class="skel" style="height:96px"></div><div class="skel" style="height:96px"></div></div>
+<div class="cols" style="margin-top:22px">
+  <section class="side" style="flex-basis:260px" aria-labelledby="h-app"><h2 class="sr-only" id="h-app">Appareils</h2><div class="stack" id="devices"></div></section>
+  <section class="grow" aria-label="Synchronisation" style="text-align:center">
+    <button class="btn lg" id="pause-btn" type="button">{{ icon("pause","sm") }}<span>Mettre en pause</span></button>
+    <div class="gauge" style="margin-top:24px" id="gauge" role="img" aria-label="Avancement de la synchronisation">
+      <svg viewBox="0 0 300 300" aria-hidden="true"><circle cx="150" cy="150" r="143" fill="none" stroke="#2F5B45" stroke-width="2.4" stroke-linecap="round" stroke-dasharray=".1 7.4"/></svg>
+      <div class="disc"><span class="small" style="font-size:15px">Synchronisation</span><span class="pct digits" id="pct">–</span><span class="small" id="gauge-sub"></span></div></div>
+    <div class="row" style="justify-content:center;margin-top:22px">
+      <button class="btn round" id="resync-btn" type="button" aria-label="Vérifier maintenant">{{ icon("sync") }}</button>
+      <a class="btn round" href="/fichiers" aria-label="Ouvrir les fichiers">{{ icon("folder") }}</a>
+      <a class="btn round" href="/securite" aria-label="Sécurité des données">{{ icon("shield") }}</a>
+      <a class="btn round" href="/ajouter" aria-label="Ajouter un appareil">{{ icon("plus") }}</a></div>
+  </section>
+  <section class="sage side" aria-labelledby="h-act" style="display:flex;flex-direction:column;min-height:600px"><h2 id="h-act">Activité de réplication</h2>
+    <p class="small" style="margin:6px 0 10px">Dernières 24 h · <span aria-hidden="true">—</span> données échangées par heure</p>
+    <svg class="chart" id="chart" viewBox="0 0 320 120" preserveAspectRatio="none" role="img" aria-label="Données échangées sur les dernières 24 heures"></svg>
+    <div class="row" style="justify-content:space-between;margin:6px 0 12px" aria-hidden="true"><span class="small">Il y a 24 h</span><span class="small">Maintenant</span></div>
+    <h2 style="margin-bottom:8px">Derniers transferts</h2><ul class="stack" id="transfers" style="list-style:none;margin:0;padding:0"></ul>
+    <a class="btn lg" href="/activite" style="margin-top:auto;width:100%">Voir l’activité détaillée {{ icon("arrow","sm") }}</a></section>
+</div>
+{% endblock %}
