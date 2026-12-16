@@ -1,6 +1,7 @@
 """Chantier C3 : transport TLS 1.3 à authentification mutuelle (vraies liaisons sur boucle locale)."""
 import datetime
 import hashlib
+import json
 import os
 import socket
 import ssl
@@ -678,3 +679,48 @@ def test_dfr_ctl_identity_and_trust(tmp_path, capsys):
     assert (tmp_path / "t" / "peers" / "node-b.crt").exists()
     assert cli.main(["--config", str(conf), "trust", "inconnu", str(other)]) == 1  # pair non déclaré
     assert cli.main(["--config", str(conf), "trust", "node-b"]) == 1
+
+
+def test_inventory_larger_than_one_frame_is_paginated_over_tls(pair):
+    """Régression trouvée en qualification C7 : 10 000 fichiers dépassaient la trame maximale (1 Mio) et la réconciliation échouait."""
+    a, b = pair
+    for i in range(9000):
+        p = b.root / f"d{i % 30:02d}" / f"un-nom-de-fichier-assez-long-pour-peser-dans-l-inventaire-{i:05d}.bin"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(b"x")
+    result = a.transport.list(b.config.node_id)
+    paths = [row["path"] for row in result["files"]]
+    files = [r for r in result["files"] if r["type"] == "file"]
+    assert len(files) == 9000 and len(set(paths)) == len(paths)
+    assert paths == sorted(paths)
+    assert len(json.dumps(result)) > 1024 * 1024  # preuve que l'inventaire complet ne tient pas dans une trame
+
+
+def test_inventory_pages_resume_after_cursor_and_include_tombstones(pair):
+    a, b = pair
+    for i in range(7):
+        put_file(b, f"f{i}.txt", b"x")
+    first = a.transport.call(b.config.node_id, ["list", "", "3", "files"])
+    assert [r["path"] for r in first["files"]] == ["f0.txt", "f1.txt", "f2.txt"] and first["next"] == "f2.txt"
+    second = a.transport.call(b.config.node_id, ["list", first["next"], "3", "files"])
+    assert [r["path"] for r in second["files"]] == ["f3.txt", "f4.txt", "f5.txt"]
+    last = a.transport.call(b.config.node_id, ["list", second["next"], "3", "files"])
+    assert [r["path"] for r in last["files"]] == ["f6.txt"] and last["next"] is None
+    assert a.transport.call(b.config.node_id, ["list", "", "10", "tombs"])["tombstones"] == []
+
+
+def test_full_disk_on_receiver_answers_clearly_and_leaves_no_visible_file(pair, monkeypatch):
+    import errno
+
+    from dfr.net import server as server_module
+    a, b = pair
+    data = os.urandom(300_000)
+    items = put_file(a, "gros.bin", data)
+
+    def full(self, *args, **kwargs):
+        raise OSError(errno.ENOSPC, "No space left on device")
+    monkeypatch.setattr(server_module.Session, "_receive_file", full, raising=False)
+    with pytest.raises(Exception) as caught:
+        a.transport.push_batch("node-b", items)
+    assert "espace disque insuffisant" in str(caught.value) or "disk_full" in str(caught.value)
+    assert not (b.root / "gros.bin").exists()
