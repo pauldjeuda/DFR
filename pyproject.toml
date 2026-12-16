@@ -4,7 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dfr"
-version = "0.1.0"
+version = "0.2.0"
+license = { text = "MIT" }
 description = "Distributed File Replicator for Debian nodes"
 requires-python = ">=3.10"
 dependencies = ["Flask>=2.0", "gunicorn>=20", "cryptography>=3.4"]

@@ -1,88 +1,54 @@
 # DFR — Distributed File Replicator
 
-DFR réplique un répertoire entre 2 à 5 nœuds Debian 12 en maillage, sans serveur central. Le projet fournit le démon, les commandes de pair, le tableau de bord web local, les unités systemd et les sources du paquet `.deb`.
+DFR garde **le même dossier sur plusieurs ordinateurs Linux** (2 à 5), sans serveur central, sans compte en ligne et sans
+Internet. On l'installe avec un seul fichier `.deb`, on relie les ordinateurs avec un code à 6 chiffres, on dépose ses fichiers
+dans le dossier `~/DFR`.
 
-## Architecture
+> **État : version 0.2.0 non publiée, en cours de qualification.** Licence MIT. Lire `docs/rapport-production-readiness.md` avant tout usage sur des données importantes,
+> et faire une sauvegarde indépendante : **la réplication n'est pas une sauvegarde**.
 
-- Démon Python 3.10+ : inotify récursif via libc, file d'événements avec debounce, index SQLite et réconciliation périodique.
-- Transport : TLS 1.3 à authentification mutuelle (certificat par nœud, identité = empreinte SHA-256), transfert différentiel par blocs, reprise et vérification SHA-256 ; voir `docs/protocole-reseau.md`.
-- Cohérence : tombstones, corbeille, copies de conflits, règle LWW sur mtime et départage déterministe par identifiant de nœud.
-- Contrôle : socket Unix JSON local, `dfr-ctl`, API Flask et interface française.
-- Web : écoute locale uniquement par défaut sur `127.0.0.1:8080`.
+## Pour commencer
 
-## Construire le paquet Debian
+| Je veux… | Lire |
+|---|---|
+| installer DFR (sans ligne de commande) | [docs/installation.md](docs/installation.md) |
+| utiliser DFR au quotidien | [docs/guide-utilisateur.md](docs/guide-utilisateur.md) |
+| relier deux ordinateurs | [docs/appairage.md](docs/appairage.md) |
+| comprendre ce qui protège mes fichiers | [docs/securite-des-donnees.md](docs/securite-des-donnees.md) |
+| administrer, dépanner | [docs/exploitation.md](docs/exploitation.md) et `man dfr-ctl` |
+| connaître l'état réel et les limites | [docs/rapport-production-readiness.md](docs/rapport-production-readiness.md), [docs/qualification.md](docs/qualification.md), [docs/performance.md](docs/performance.md) |
 
-Sur Debian 12, installer les outils de construction puis générer le paquet :
+Systèmes visés : Debian 12/13, Ubuntu 22.04/24.04 (seul Ubuntu 24.04 a été essayé en vrai ; voir les documents ci-dessus).
 
-```sh
-sudo apt-get update
-sudo apt-get install -y debhelper dh-python python3-all python3-flask python3-cryptography gunicorn
-scripts/build-deb.sh
-```
+## Architecture en bref
 
-Le `.deb` est créé dans `build/`. **Installation (double-clic sur le fichier, ou en ligne de commande)** :
+- Démon Python 3.10+ : inotify, index SQLite, réconciliation périodique (`docs/architecture-decisions.md`).
+- Transport TLS 1.3 à authentification mutuelle, transfert par blocs, reprise, vérification SHA-256 (`docs/protocole-reseau.md`).
+- Cohérence : vecteurs de versions ; en cas de conflit réel, la version perdante est toujours conservée et restaurable.
+- Garde-fous : dossier absent/vide, suppressions massives, appareil absent longtemps (`docs/securite-des-donnees.md`).
+- Interface web locale en français sur `http://127.0.0.1:8080/` (pas de mot de passe : accessible à la session de la machine).
 
-```sh
-sudo apt install ./build/dfr_0.1.0_all.deb
-```
-
-Aucune autre étape : le paquet crée le compte système `dfr` (sans connexion possible), la configuration (`/etc/dfr/dfr.conf`,
-conservée aux mises à jour), le dossier partagé `/srv/dfr/data` (droits `2775`, groupe `dfr`), démarre et active les services
-(redémarrage automatique en cas d'arrêt) et ajoute les comptes humains au groupe `dfr`. Chaque personne retrouve
-l'application **DFR** dans le menu des applications (elle crée le raccourci `~/DFR`, puis ouvre l'interface sur
-`http://127.0.0.1:8080/`, jamais accessible depuis le réseau). Une session déjà ouverte doit être fermée puis rouverte une
-fois pour que l'appartenance au groupe `dfr` soit prise en compte ; l'application l'explique en français. Les notifications
-(`dfr-notify`) démarrent avec la session. Appairage entre ordinateurs : `docs/protocole-reseau.md` (code à 6 chiffres).
-La désinstallation avec purge **ne supprime jamais** `/srv/dfr/data`.
-
-Avant le premier démarrage, faites une sauvegarde indépendante des répertoires concernés : la réplication propage les suppressions. Synchronisez les horloges avec chrony. Vérifiez que le compte `dfr` possède la racine et que les pairs utilisent la même racine, par exemple `/srv/dfr/data`. Pour les grandes arborescences, réglez `fs.inotify.max_user_watches` à au moins `524288` (par exemple `sudo sysctl -w fs.inotify.max_user_watches=524288`).
-
-## Commandes d'exploitation
-
-```sh
-sudo dfr-ctl status
-sudo dfr-ctl peers
-sudo dfr-ctl logs --limit 100
-sudo dfr-ctl conflicts
-sudo dfr-ctl restore ID_CONFLIT
-sudo dfr-ctl pause
-sudo dfr-ctl resume
-sudo dfr-ctl resync
-sudo dfr-ctl reload
-```
-
-Le tableau de bord est accessible sur `http://127.0.0.1:8080/`. Il affiche l'état local et vérifie la joignabilité SSH de chaque pair. Le navigateur de fichiers permet de parcourir les sous-répertoires de la racine partagée, créer/importer/modifier/télécharger/déplacer/renommer/supprimer des éléments ; ces changements locaux sont répliqués par le démon. L'interface permet aussi d'ajouter ou retirer des pairs déjà préparés pour l'accès SSH DFR. Les journaux sont filtrables et exportables en CSV/JSON, et les conflits peuvent être restaurés depuis l'interface. Pour un accès distant, placez le tableau derrière un proxy HTTPS authentifié.
-
-La racine affichée par l'interface est celle définie dans `[node] root`; la navigation et les opérations restent confinées à cette racine. La racine par défaut `/srv/dfr/data` est autorisée par les unités systemd. Si vous configurez une autre racine, ajoutez-la aux directives `ReadWritePaths` des unités `dfr.service` et `dfr-web.service`, puis redémarrez les services.
-
-## Développement et validation
-
-Les tests unitaires et scénarios Debian sont dans `tests/`. Les tests unitaires tournent sur chaque push ; les scénarios maillés se lancent manuellement sur Linux :
-
-```sh
-scripts/build-deb.sh
-bash tests/integration/run-docker.sh
-```
-
-Voir [la matrice de qualification](docs/ci-validation.md), [les scénarios d'intégration](tests/integration/README.md) et [la feuille de route](docs/roadmap.md).
-
-La pipeline GitHub Actions s'exécute sur chaque push, pull request et déclenchement manuel. Elle compile le Python, exécute les tests unitaires et les linters, construit et installe le `.deb` sur Debian 12, puis publie un artefact téléchargeable pendant 30 jours. Un tag de version publie le paquet dans GitHub Releases après le succès du build. La CI exécute notamment le transport TLS réel sur trois nœuds en processus ; le maillage Docker reste à reprendre (C7). Voir la [matrice](docs/ci-validation.md) pour les scénarios qui restent à qualifier.
-
-## Publier une release
-
-Pour générer une release GitHub avec son paquet Debian, pousse un tag de version au format `vMAJOR.MINOR.PATCH` après avoir fusionné les changements à publier :
+## Développement
 
 ```bash
-git tag -a v0.1.1 -m "DFR 0.1.1"
-git push origin v0.1.1
+python3 -m pytest tests/unit -q                         # tests unitaires
+DFR_QUALIF=1 python3 -m pytest tests/qualification -v   # vrais démons (voir docs/qualification.md)
+scripts/build-deb.sh                                    # construit build/dfr_<version>_all.deb
 ```
 
-La CI rejoue les tests et le build Debian sur ce tag. Si tout réussit, elle crée la GitHub Release avec des notes générées et y ajoute `dfr_<version>_all.deb`. Les pushes de branches et les pull requests continuent de publier un artefact de CI pendant 30 jours, sans créer de release.
+Matrice de distributions (Docker) : [tests/integration/README.md](tests/integration/README.md). CI : `docs/ci-validation.md`.
+Journal des changements : [CHANGELOG.md](CHANGELOG.md).
+
+Pour publier une version : fusionner les PR dans l'ordre, puis créer le tag `vMAJOR.MINOR.PATCH` (la CI construit alors la
+release). **Le tag `v0.2.0` n'a pas été créé** : c'est une décision du propriétaire.
 
 ## Spécification
 
 - [Dossier de référence](docs/DFR%20%E2%80%93%20Dossier%20de%20r%C3%A9f%C3%A9rence%20pour%20l'%C3%A9quipe%20de%20d%C3%A9veloppement.pdf)
-- [Décisions d'architecture](docs/architecture-decisions.md)
+- [Décisions d'architecture](docs/architecture-decisions.md), [traçabilité des exigences](docs/exigences-trace.md)
 - [Configuration commentée](config/dfr.conf.example)
 
-Licence à définir avant publication.
+## Licence
+
+MIT, © 2026 Paul DJEUDA : voir [LICENSE](LICENSE). Les polices Manrope et DotGothic16 sont sous SIL Open Font License 1.1
+(`dfr/static/fonts/LICENSE-*.txt`).

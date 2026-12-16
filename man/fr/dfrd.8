@@ -1,0 +1,26 @@
+.TH DFRD 8 "décembre 2026" "dfr 0.2.0" "Administration"
+.SH NOM
+dfrd \- démon de réplication de fichiers DFR
+.SH SYNOPSIS
+.B dfrd
+[\fB\-\-config\fR \fIFICHIER\fR]
+.SH DESCRIPTION
+Surveille le dossier partagé (\fI/srv/dfr/data\fR par défaut) par inotify, enregistre l'état dans SQLite
+(\fI/var/lib/dfr/state.db\fR) et réplique vers les appareils appairés par TLS 1.3 à authentification mutuelle (port TCP 7420 ;
+appairage : 7421). Il est lancé par systemd (\fBdfr.service\fR, compte système \fBdfr\fR, redémarrage automatique) :
+il ne se lance pas à la main.
+.PP
+Garde-fous : un dossier partagé absent, vide ou remplacé suspend la réplication au lieu de propager des suppressions ;
+les suppressions massives sont suspendues jusqu'à confirmation ; les versions perdantes d'un conflit sont conservées.
+.SH FICHIERS
+.TP
+.I /etc/dfr/dfr.conf
+Configuration (créée à l'installation, conservée aux mises à jour).
+.TP
+.I /var/lib/dfr/
+État interne et certificats (privé).
+.TP
+.I /var/log/dfr/dfr.log
+Journal.
+.SH VOIR AUSSI
+.BR dfr-ctl (1)
