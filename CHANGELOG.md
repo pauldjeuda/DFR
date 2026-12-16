@@ -21,9 +21,10 @@ Format inspiré de « Keep a Changelog ». Aucune version n'est publiée : le ta
 - La liste d'inventaire de réconciliation est paginée (1 500 entrées par page).
 
 ### Performance
-- Réconciliation incrémentale : 0 `stat` par fichier au repos, opération réseau `digest` (empreinte d'arbre ; passage complet tous les 12 passages ; un pair ancien sans `digest` retombe sur l'inventaire complet), plus de commit inutile. 10 000 fichiers : convergence 625 → 94 s. Seuils CPU (< 2 %) et mémoire (< 50 Mo) **toujours non tenus** (3–7 % ; 53–64 Mio) : voir `docs/performance.md`.
+- Réconciliation incrémentale : 0 `stat` par fichier au repos, opération réseau `digest` (empreinte d'arbre ; passage complet tous les 12 passages ; un pair ancien sans `digest` retombe sur l'inventaire complet), plus de commit inutile. 10 000 fichiers : convergence 625 → 94 s. CPU au repos 14,5 → 0,5 % (seuil 2 % tenu) ; mémoire privée 33–48 Mio (seuil 50 Mo, marge faible). Le seuil mémoire se mesure en mémoire **privée** (décision du propriétaire) ; voir `docs/performance.md`.
 
 ### Corrigé
+- Réconciliation : après un redémarrage du pair, une liaison réutilisée morte faisait retomber sur l'inventaire complet ; toutes les liaisons au repos sont maintenant fermées et une liaison neuve est ouverte.
 - Suppression perdue : un fichier supprimé aussitôt après son arrivée pouvait réapparaître partout (3 causes ; 8 échecs sur 20 avant, 0 sur 30 après). Un fichier recréé après suppression n'est plus re-supprimé.
 - Appairages consécutifs : « Address already in use ».
 - Réconciliation impossible au-delà de ≈ 7 000 fichiers (trame de plus de 1 Mio).
@@ -31,7 +32,7 @@ Format inspiré de « Keep a Changelog ». Aucune version n'est publiée : le ta
 - `list` ne modifie plus l'état du pair interrogé.
 
 ### Limites connues
-- À 10 000 fichiers : mémoire 70–78 Mio et CPU au repos ≈ 14 % (seuils du projet : 50 Mo et 2 %) — non tenus.
+- À 10 000 fichiers : mémoire privée 33–48 Mio (marge faible, un essai à 53) et CPU au repos ≈ 0,5 % après le chantier perf ; seuils du projet 50 Mo et 2 %.
 - Rendu visuel : écarts mesurés avec le design (`docs/ui-ecarts-design.md`).
 - Voir `docs/rapport-production-readiness.md` pour la liste complète et les éléments non vérifiés.
 

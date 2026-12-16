@@ -1095,7 +1095,7 @@ class DFRDaemon:
         if self.paused or not self.root_status.ok: return
         remote_indexes = {}
         remote_tombstones = {}
-        fast_peers = []
+        fast_peers, full_reasons = [], {}
         # Passage « rapide » (C7+) : un pair dont l'empreinte d'arbre est identique à la nôtre n'a rien de différent à nous
         # apprendre ; on évite de lui demander (et de lui faire calculer) tout l'inventaire. Un passage complet est refait
         # périodiquement par sécurité, et dès que l'empreinte diffère ou que le pair ne connaît pas l'opération.
@@ -1105,13 +1105,17 @@ class DFRDaemon:
         for peer_id in self.config.peers:
             try:
                 snapshot = None
+                full_reasons[peer_id] = "periodic"
                 if local_digest is not None:
                     try:
                         if self.transport.digest(peer_id).get("digest") == local_digest:
                             snapshot = self._inventory_from_state()
                             fast_peers.append(peer_id)
-                    except Exception:  # noqa: BLE001 - pair injoignable ou ancien : le passage complet le dira
+                        else:
+                            full_reasons[peer_id] = "digest differs"
+                    except Exception as exc:  # noqa: BLE001 - pair injoignable ou ancien : le passage complet le dira
                         snapshot = None
+                        full_reasons[peer_id] = f"digest failed: {type(exc).__name__}"
                 if snapshot is None:
                     snapshot = self.transport.list(peer_id)
                 self.retries.pop((peer_id, ""), None)
@@ -1145,7 +1149,8 @@ class DFRDaemon:
             self.held_paths, self.batch_gate_done = frozenset(), False
             self._remote_hint = {}
             self.log("info", "reconcile_pass", detail=f"pass {self._reconcile_passes}, {time.monotonic() - started:.1f} s, "
-                     f"{time.process_time() - cpu0:.1f} s CPU, fast with: {','.join(sorted(fast_peers)) or '-'}")
+                     f"{time.process_time() - cpu0:.1f} s CPU, fast with: {','.join(sorted(fast_peers)) or '-'}; "
+                     f"full list: {', '.join(f'{p} ({r})' for p, r in sorted(full_reasons.items()) if p not in fast_peers) or '-'}")
 
     def _reconcile_apply(self, remote_indexes, remote_tombstones, tomb_paths, held_by_peer):
         local_paths = set()

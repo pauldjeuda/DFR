@@ -75,6 +75,11 @@ class Transport:
                     conn.close()
             self._idle.clear()
 
+    def _drop_idle(self, peer_id: str):
+        with self._lock:
+            for conn in self._idle.pop(peer_id, []):
+                conn.close()
+
     def _with_conn(self, peer_id, action):
         """Exécute `action(conn)` ; si une liaison réutilisée est morte, recommence une fois sur une neuve."""
         for attempt in (0, 1):
@@ -83,6 +88,7 @@ class Transport:
                 return action(conn)
             except TransportError as exc:
                 if conn.broken and reused and attempt == 0 and exc.code == "link":
+                    self._drop_idle(peer_id)  # les autres liaisons au repos sont sûrement mortes aussi (pair redémarré, délai)
                     continue
                 raise
             finally:

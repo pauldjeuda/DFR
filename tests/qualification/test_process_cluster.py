@@ -107,13 +107,15 @@ def _tree_of_10000(mesh):
     elapsed = time.monotonic() - start
     assert same_tree((a, b, c), rels[::7])  # 1 fichier sur 7 vérifié par SHA-256
     rss = {n.name: n.rss_mib() for n in (a, b, c)}
+    private = {n.name: n.private_mib() for n in (a, b, c)}
     time.sleep(30)
     cpu0 = {n.name: n.cpu_seconds() for n in (a, b, c)}
     time.sleep(310)  # une fenêtre complète de réconciliation (300 s par défaut) comprise
     idle = {n.name: (n.cpu_seconds() - cpu0[n.name]) / 310 * 100 for n in (a, b, c)}
-    print(f"\n[mesure] 10 000 fichiers convergés sur 3 nœuds en {elapsed:.0f} s ; RSS Mio " + ", ".join(f"{k}={v:.0f}" for k, v in rss.items())
+    print(f"\n[mesure] 10 000 fichiers convergés sur 3 nœuds en {elapsed:.0f} s ; mémoire privée Mio " + ", ".join(f"{k}={v:.0f}" for k, v in private.items())
+          + " (RSS, à titre indicatif : " + ", ".join(f"{k}={v:.0f}" for k, v in rss.items()) + ")"
           + " ; CPU au repos % " + ", ".join(f"{k}={v:.1f}" for k, v in idle.items()))
-    assert max(rss.values()) < 50, f"seuil mémoire (< 50 Mio) non tenu : {rss}"
+    assert max(private.values()) < 50, f"seuil mémoire privée (< 50 Mio) non tenu : {private} (RSS : {rss})"
     assert max(idle.values()) < 2, f"seuil CPU au repos (< 2 %) non tenu : {idle}"
 
 

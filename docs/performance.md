@@ -64,8 +64,10 @@ Seuils : ceux de `docs/exigences-trace.md`, **inchangés**.
 | Mémoire résidente par démon à 10 000 fichiers | < 50 Mo (cible « à confirmer ») | 72 / 70 / 78 Mio | **NON tenu** |
 | CPU moyen au repos à 10 000 fichiers (fenêtre de 310 s) | < 2 % d'un cœur (cible « à confirmer ») | 14,7 / 14,1 / 14,5 % | **NON tenu** |
 | — après optimisation (chantier perf, PR #11), mêmes conditions : convergence 10 000 fichiers | critère d'essai : < 900 s | 94 s | **Tenu** |
-| — après optimisation : mémoire résidente à 10 000 fichiers | < 50 Mo | 64 / 53 / 56 Mio | **NON tenu** (en baisse) |
-| — après optimisation : CPU au repos (310 s) | < 2 % d'un cœur | 3,1 / 6,3 / 7,4 % | **NON tenu** (en baisse, de 14,5 %) |
+| — après optimisation : mémoire résidente (RSS) à 10 000 fichiers | < 50 Mo | 64 / 53 / 56 Mio | **NON tenu** en RSS ; voir mémoire privée ci-dessous |
+| — après optimisation (avant correctif des liaisons mortes) : CPU au repos (310 s) | < 2 % d'un cœur | 3,1 / 6,3 / 7,4 % | **NON tenu** |
+| — final (PR #11) : mémoire **privée** à 10 000 fichiers | < 50 Mo (mesure précisée par le propriétaire) | 48 / 34 / 33 Mio (autres essais : 42/30/33 ; 53/45/39) | **Tenu, marge faible et variable** |
+| — final (PR #11) : CPU au repos (310 s) | < 2 % d'un cœur | 0,4 / 0,5 / 0,5 % (win : 0,45–0,48 %) | **Tenu** |
 | Débit gros fichier, connexions | voir C3 ci-dessus (1 Gio en 1,9 s en local) ; **nombre de connexions non mesuré** | — | **Non vérifié** |
 
 ## Chantier d'optimisation (PR #11) — mesuré, seuils inchangés
@@ -109,8 +111,15 @@ Conclusion : au sens **RSS**, le seuil de 50 Mo n'est pas tenu (53–65 Mio) ; a
 b et c et frôlé sur a (PSS 48). Le texte du seuil (« < 50 Mo par démon ») ne dit pas quelle mesure : **ambiguïté d'exigence
 à trancher par le propriétaire**. Le test garde le RSS (mesure la plus sévère) ; aucun seuil ni mesure modifié.
 
-Reste à faire : élucider pourquoi les empreintes divergent encore après la convergence (un passage non rapide de 6 à 21 s de
-CPU tombe dans la fenêtre).
+**Cause du passage non rapide : trouvée et corrigée.** Le journal `reconcile_pass` donne désormais la raison de chaque repli sur
+l'inventaire complet. Les bases des 3 nœuds sont identiques (vérifié en lisant les `state.db` toutes les 15 s) ; le repli venait de
+`digest failed: TransportError` (« Broken pipe ») : le pair avait fermé les liaisons restées au repos, et la reprise unique
+de `Transport._with_conn` retombait sur une autre liaison morte du lot. Correctif : à la première liaison réutilisée morte, toutes
+les liaisons au repos de ce pair sont fermées et une neuve est ouverte (test unitaire, qui échoue sans le correctif). Résultat : tous les passages de la fenêtre sont rapides (0,3–0,6 s)
+et le CPU au repos tombe à 0,4–0,5 % (3 mesures, dont `test_01c` qui passe).
+**Réserves** : la mémoire privée varie d'un essai à l'autre (33 à 53 Mio selon le nœud et le moment ; le nœud d'origine,
+qui indexe l'arbre, est le plus gros) ; un essai sur quatre a dépassé 50 Mio. Les mesures sont peu nombreuses, sur un seul
+environnement (Ubuntu 24.04, boucle locale).
 
 ## Lecture honnête et correctifs proposés (non implémentés dans C7)
 
