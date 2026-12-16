@@ -1,7 +1,7 @@
 # Rapport de préparation à la production — DFR (état d'avancement)
 
-**Ce rapport est volontairement honnête : la mission complète (C0 à C8) n'est PAS terminée.** Trois chantiers sur neuf
-sont livrés et prouvés (C0, C1, C2). Les six autres (C3 à C8) ne sont pas commencés. DFR n'est donc **pas** encore
+**Ce rapport est volontairement honnête : la mission complète (C0 à C8) n'est PAS terminée.** Quatre chantiers sur neuf
+sont livrés et prouvés (C0 à C3). Les cinq autres (C4 à C8) ne sont pas commencés. DFR n'est donc **pas** encore
 « installable en un seul `.deb` par un non-initié » : le produit fini décrit dans la mission n'existe pas à ce jour.
 
 ## 1. Chantiers → PR → état → preuves
@@ -11,7 +11,7 @@ sont livrés et prouvés (C0, C1, C2). Les six autres (C3 à C8) ne sont pas com
 | C0 Fondations | [#1](https://github.com/pauldjeuda/DFR/pull/1) | **Livré** (CI de conteneurs non vérifiée ici) | 42 → 49 tests ; suite verte Python 3.10 (Flask 2.0.1) / 3.11 / 3.12 / 3.13 ; migration v0.1.0 → schéma testée ; test de concurrence SQLite |
 | C1 Garde-fous | [#2](https://github.com/pauldjeuda/DFR/pull/2) (base : #1) | **Livré** (unitaire + simulation en processus + démon réel ; conteneurs non vérifiés) | 80 tests ; `docs/securite-des-donnees.md` |
 | C2 Vecteurs de versions | [#3](https://github.com/pauldjeuda/DFR/pull/3) (base : #2) | **Livré** (idem) | 298 tests, dont 200 graines de convergence 2–5 nœuds, horloges ±1 h |
-| C3 Transport TLS mutuel | — | **Non commencé** | — |
+| C3 Transport TLS mutuel | [#4](https://github.com/pauldjeuda/DFR/pull/4) (base : #3) | **Livré** (unitaire + 3 nœuds réels en processus sur TLS ; conteneurs non vérifiés) | 350 tests (Python 3.10/3.12/3.13), `docs/performance.md`, `docs/protocole-reseau.md` ; SSH/rsync supprimés |
 | C4 Découverte et appairage | — | **Non commencé** | — |
 | C5 Installation zéro configuration | — | **Non commencé** | — |
 | C6 Interface web (14 écrans) et API | — | **Non commencé** | — |
@@ -28,9 +28,10 @@ Voir `docs/exigences-trace.md` (maintenu au fil des chantiers). Résumé :
 |---|---|
 | F6 (conflits, perdant conservé), F9 (intégrité SHA-256) | **Couverts par des tests unitaires/simulation** |
 | F1, F2, F4, F5, F7, F11, F12, F14, F15 | Partiellement couverts (tests existants de v0.1.0 + simulation) |
-| F3 (delta), F8 (clés SSH → TLS), F10 (systemd), F13 (alertes) | **Non traités** (C3, C5, C6/C7) |
+| F3 (delta), F8 (clés SSH → TLS) | **Couverts** (C3) : ≈ 1,0 Mio transféré pour 1 Gio avec 1 Mio modifié ; TLS mutuel testé en négatif |
+| F10 (systemd), F13 (alertes) | **Non traités** (C5, C6/C7) |
 | Latence < 2 s / < 5 s, CPU < 2 %, mémoire < 50 Mo à 10 000 fichiers | **Non mesurés** (C7). Aucun seuil n'a été modifié. |
-| Couverture | 52 % au départ → **70 %** global (cible du projet : ≥ 85 % hors `webserver.py` : **non atteinte**) |
+| Couverture | 52 % au départ → **80 %** global (`dfr/net` 87–100 %, `transport.py` 92 %, `daemon.py` ≈ 67 %) (cible du projet : ≥ 85 % hors `webserver.py` : **non atteinte**, surtout `daemon.py`, `watcher.py`, `service.py`) |
 
 ## 3. Écrans du design (01–14)
 
@@ -41,15 +42,19 @@ suivent le format prévu pour `GET /api/status` et `GET /api/safety` (C6), afin 
 ## 4. Écarts connus, risques résiduels, éléments non vérifiés
 
 **Écarts avec la mission**
-* Le produit n'est pas encore installable sans configuration : le `.deb` actuel dépend toujours de `rsync`/SSH et demande
-  une configuration manuelle (écarts E5, E13, E14 de l'état des lieux).
+* Le produit n'est pas encore installable sans configuration : l'échange des certificats entre nœuds se fait encore à
+  la main (`dfr-ctl identity` / `trust`) en attendant l'appairage par code de C4 ; le `.deb` n'a **pas** été reconstruit ni
+  installé ici (écarts E5, E13, E14 de l'état des lieux).
 * Messages de commit de C0 en français alors que l'historique est en anglais ; les suivants sont en anglais.
 * Non ajouté : `LICENSE` / `debian/copyright` (le champ licence de la mission était vide ; un gabarit `TODO-LICENCE`
   aurait dû être créé en C8, non fait).
 
 **Risques résiduels connus**
-* Écrasement possible d'une modification locale pas encore vue du démon par un push rsync (fenêtre ≈ debounce) : à
-  fermer par le protocole TLS de C3 (« écrire si l'empreinte locale = index »). Documenté dans `docs/architecture-decisions.md`.
+* Écrasement d'une modification locale pas encore vue du démon : **fermé par C3** (dépôt refusé `busy` si le disque
+  diffère de l'index) ; il reste une fenêtre de quelques millisecondes entre la vérification et le `rename` final.
+* Delta par blocs fixes de 1 Mio : une insertion au milieu d'un gros fichier retransfère la suite du fichier ; plus lent
+  que rsync sur boucle locale (voir `docs/performance.md`).
+* Aucune limitation de débit ni de protection contre l'épuisement de connexions authentifiées au-delà de 64 connexions simultanées.
 * Suppressions unitaires poussées par un pair (`apply-delete`) : les premières jusqu'au seuil passent avant la
   suspension ; les lots de réconciliation sont, eux, évalués en entier (`docs/securite-des-donnees.md`).
 * `dfr-ctl confirm-deletes` / `cancel-deletes` / `confirm-root` n'ont pas encore de boutons : l'utilisateur non technique
@@ -64,7 +69,10 @@ suivent le format prévu pour `GET /api/status` et `GET /api/safety` (C6), afin 
 * Tout test multi-nœuds réel (3 conteneurs), coupure réseau, disque plein, `kill -9`, débordement inotify, installation,
   mise à niveau et purge du `.deb`, `systemd-analyze`, `lintian`, `shellcheck` sur les nouveaux fichiers.
 * Mesures de performance (aucune).
-* `ssh-gate` : seule l'ajout de `mkdir` à la liste blanche a été fait ; non testé de bout en bout.
+* Scénarios `tests/integration/*` (Docker) : **obsolètes**, ciblent l'ancien transport SSH ; à réécrire en C7. La CI
+  `package` a été adaptée (dépendance `python3-cryptography`, plus de `dfr-setup-ssh`) mais n'a pas été exécutée.
+* Comparaison de performance avec l'ancien transport : partiellement estimée (appels SSH par fichier extrapolés), voir `docs/performance.md`.
+* Pare-feu : le port TCP 7420 doit être ouvert entre nœuds ; DFR ne modifie jamais le pare-feu (détection : C4).
 
 ## 5. Décisions que le propriétaire doit prendre
 
@@ -81,14 +89,15 @@ suivent le format prévu pour `GET /api/status` et `GET /api/safety` (C6), afin 
   récente que le logiciel est refusée sans être modifiée. Sauvegardez `/var/lib/dfr/state.db` avant la mise à niveau.
 * À la première exécution, le dossier partagé reçoit `.dfr/root-id`. Si le dossier est **vide** alors que la base connaît
   des fichiers, le démon refuse de démarrer la réplication (`root_unavailable`) : c'est voulu (`dfr-ctl confirm-root`).
-* **Mettre à niveau tous les nœuds ensemble** : le protocole SSH a été étendu (vecteurs de versions, argument
-  supplémentaire de `apply-delete`, opération `mkdir`). Un nœud v0.1.0 reste partiellement compatible (repli sur mtime)
-  mais ce mélange n'est ni testé ni supporté.
+* **Mettre à niveau tous les nœuds ensemble** : depuis C3 le transport est TLS ; un nœud v0.1.0 (SSH/rsync) ne peut plus
+  joindre les autres (aucune passerelle). Chaque nœud génère son identité TLS au premier démarrage ; les certificats sont
+  à échanger (`dfr-ctl identity` / `trust`) jusqu'à C4. Le paquet ne dépend plus de `rsync`/`openssh-*` ; l'utilisateur
+  système `dfr` passe à `nologin`.
 * La mise à niveau par `apt install ./dfr_*.deb` n'a pas été exécutée dans cet environnement.
 
 ## 7. Prochaines étapes recommandées (ordre de travail)
 
-1. **C3** (TLS mutuel, delta de blocs, écriture conditionnelle) — c'est lui qui ferme le risque d'écrasement et supprime SSH/rsync.
+1. ~~C3~~ livré.
 2. **C4** (découverte, appairage par code à 6 chiffres) puis **C5** (paquet sans configuration, groupe `dfr`, lanceur).
 3. **C6** (API + 14 écrans) : sans lui, les garde-fous C1 ne sont pas utilisables par un non-initié.
 4. **C7** (qualification sur Docker/VM), puis **C8** (licence, guide utilisateur, `CHANGELOG`, version 0.2.0).
@@ -98,3 +107,4 @@ suivent le format prévu pour `GET /api/status` et `GET /api/safety` (C6), afin 
 1. [#1 — C0 : fondations](https://github.com/pauldjeuda/DFR/pull/1)
 2. [#2 — C1 : garde-fous (relecture attentive de `dfr/daemon.py`)](https://github.com/pauldjeuda/DFR/pull/2)
 3. [#3 — C2 : vecteurs de versions](https://github.com/pauldjeuda/DFR/pull/3)
+4. [#4 — C3 : transport TLS 1.3 mutuel](https://github.com/pauldjeuda/DFR/pull/4) (base : `feat/c2-vecteurs-de-versions`)

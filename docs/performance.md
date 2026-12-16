@@ -1,0 +1,43 @@
+# Performances du transport (chantier C3)
+
+Ces mesures viennent d'un **seul environnement de test** (conteneur Linux, 4 cœurs, disque virtuel, boucle locale
+`127.0.0.1`). Elles servent à comparer l'ancien et le nouveau transport *dans les mêmes conditions*, pas à prédire les
+débits d'un vrai réseau (latence et bande passante absentes). Reproductibles avec les deux scripts ci-dessous.
+Le chantier C7 complétera avec des mesures sur 4 distributions et un vrai réseau.
+
+| Script | Rôle |
+|---|---|
+| `python tests/perf/bench_transport.py --gib 1 --small 1000` | nouveau transport : deux nœuds réels (serveur TLS 1.3 + client), jeux de données aléatoires, vérification SHA-256 de chaque résultat |
+| `tests/perf/bench_rsync_baseline.sh 1 1000` | référence : `rsync -a` sur SSH (mêmes options que la v0.1.0), avec un `sshd` jetable sur le port 2222 (clés temporaires) |
+
+## Résultats (1 Gio et 1 000 petits fichiers de 2 à 10 Kio, aléatoires)
+
+| Scénario | Ancien (rsync/SSH v0.1.0) | Nouveau (TLS 1.3 de DFR) |
+|---|---|---|
+| 1 000 petits fichiers (5,9 Mo) — durée | 0,36 s pour le seul rsync, **mais** l'ancien transport lançait en plus 3 appels SSH + Python par fichier (`begin-apply`, `hash`, `record`) : ≈ 0,055 s l'un, soit **≈ 164 s** estimés pour 1 000 fichiers (mesuré sur 20 appels, extrapolé ; borne basse car sans le démarrage complet de `dfr-ctl`) | **1,10 s** (lots de 200 fichiers, vérification et enregistrement inclus) |
+| 1 000 petits fichiers — octets émis | 5 976 705 | 6 097 698 |
+| 1 fichier de 1 Gio, premier envoi — durée | 2,00 s | 1,94 s |
+| 1 fichier de 1 Gio, premier envoi — octets | 1 074 004 067 | 1 073 742 278 |
+| 1 Gio, 1 Mio modifié (envoi) — durée | 2,28 s | **3,96 s** |
+| 1 Gio, 1 Mio modifié (envoi) — octets | 1 179 883 | **1 048 997** |
+| 1 Gio, 1 Mio modifié (réception par le client) — durée / octets | non applicable (l'ancien code téléchargeait par rsync entier) | 4,28 s / 1 048 576 |
+
+## Lecture honnête
+
+* **F3 (IT-07) tenu** : 1 Gio avec 1 Mio modifié → **≈ 1 Mio** transféré (seuil : < 20 Mio), dans les deux sens.
+* Le delta de DFR est **plus lent que celui de rsync** sur cette machine (≈ +70 % ici) : il relit et hache le fichier
+  entier côté émetteur *et* récepteur, puis recopie localement la base avant d'appliquer les blocs. C'est le prix des
+  blocs fixes de 1 Mio sans dépendance externe. Sur un vrai lien de quelques dizaines de Mbit/s, les secondes gagnées sur
+  les octets (1 Gio contre 1 Mio) dominent largement ce surcoût de CPU/disque.
+* **Limite assumée** : blocs fixes de 1 Mio, sans fenêtre glissante comme rsync. Une modification *en place* ne
+  transfère que les blocs touchés ; une **insertion** ou une **suppression au milieu** d'un gros fichier décale tous les
+  blocs suivants et retransfère donc tout le reste du fichier (ici, un cas sans importance pour des documents
+  courants, mais gênant pour des images disque ou des bases de données). Le delta ne s'applique qu'aux fichiers ≥ 16 Mio.
+* Le comparatif « 1 000 petits fichiers » est une **estimation** pour la partie appels SSH ; elle n'a pas été mesurée sur
+  l'ancien code lui-même (l'ancien chemin de code est supprimé dans cette branche).
+* `max_parallel_transfers = 4` par défaut. Pas de réglage fin du parallélisme ni de mesure sur disque rotatif.
+
+## Ce qui n'est pas mesuré (non vérifié)
+
+Mémoire et CPU du démon au repos et en charge, latence de détection, comportement sur 5 nœuds, réseau avec perte ou
+latence, Debian 12/13 et Ubuntu 22.04/24.04 (seule l'image de ce conteneur a servi). Voir C7.

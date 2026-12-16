@@ -13,8 +13,6 @@ root = {tmp_path / 'data'}
 state_db = {tmp_path / 'state.db'}
 [sync]
 [peers]
-[ssh]
-key = {tmp_path / 'id_ed25519'}
 [logging]
 file = {tmp_path / 'dfr.log'}
 [web]

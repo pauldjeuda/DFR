@@ -119,13 +119,18 @@ class LockedConnection:
     @contextlib.contextmanager
     def transaction(self):
         with self.lock:
+            # Imbriquable : seule la transaction la plus externe valide (un lot de fichiers = un seul fsync).
+            self._depth = getattr(self, "_depth", 0) + 1
             try:
                 yield self
             except BaseException:
+                self._depth -= 1
                 self._raw.rollback()
                 raise
             else:
-                self._raw.commit()
+                self._depth -= 1
+                if self._depth == 0:
+                    self._raw.commit()
 
 
 class State:

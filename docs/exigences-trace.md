@@ -8,13 +8,13 @@ consignées dans `docs/performance.md` (chantiers C3 et C7).
 | ID | Exigence | Prio | Chantier | Test qui le prouve | État |
 |---|---|---|---|---|---|
 | F1 | Détecter création, modification, suppression, renommage (inotify) | M | C0/C7 | `tests/unit/test_sync_engine.py` (partiel) ; scénario 1 de C7 | Partiel |
-| F2 | Répliquer vers tous les pairs | M | C3/C7 | `tests/integration/replication.bats` (manuel) | Manuel |
-| F3 | Transfert différentiel | M | C3 | — (delta de blocs à écrire en C3) | À faire |
+| F2 | Répliquer vers tous les pairs | M | C3/C7 | `tests/unit/test_net_cluster.py` (3 nœuds réels, TLS) ; `replication.bats` à refaire en C7 | Couvert (3 nœuds en processus) |
+| F3 | Transfert différentiel | M | C3 | `test_large_file_push_sends_only_changed_blocks`, `test_large_file_fetch_pulls_only_changed_blocks` ; mesure 1 Gio dans `docs/performance.md` | Couvert (limite : blocs fixes) |
 | F4 | Multi-maître bidirectionnel | M | C2/C7 | `replication.bats` (manuel) | Manuel |
 | F5 | Push temps réel + pull de réconciliation | M | C3/C7 | `tests/unit/test_sync_engine.py` | Partiel |
 | F6 | LWW avec conservation du perdant | M | C2 | — (propriétés en C2) | À faire |
 | F7 | Journalisation de toutes les opérations | M | C6 | `tests/unit/test_web.py` (filtres/export) ; C1 journalise `safety_pending`, `root_unavailable`, `review_needed` | Partiel |
-| F8 | Authentification par clés, utilisateur dédié | M | C3 | remplacé par TLS mutuel (C3) | À faire |
+| F8 | Authentification par clés, utilisateur dédié | M | C3 | remplacé par TLS 1.3 mutuel : `tests/unit/test_net.py` (pair inconnu, certificat expiré, identité changée, chemins) ; shell `dfr` = `nologin` | Couvert (unitaire) ; appairage par code en C4 |
 | F9 | Intégrité après réplication | M | C1 | `test_300_mib_file_is_fully_hashed_without_meta_fallback`, `test_hash_is_streamed_not_loaded_in_memory`, `test_corrupted_transfer_is_rejected_before_it_reaches_the_root` | Couvert (unitaire) |
 | F10 | Redémarrage automatique systemd | M | C5/C7 | scénario 9 de C7 | À faire |
 | F11 | Interface web : état, logs, pause/reprise, resync | M | C6 | `tests/unit/test_web.py` | Partiel |
@@ -35,10 +35,10 @@ consignées dans `docs/performance.md` (chantiers C3 et C7).
 | Pas de SPoF | maillage fonctionne avec un nœud en moins | C7 | IT-13 | manuel |
 | Installation | < 15 min par nœud, Debian vierge | C5/C7 | scénario 13 | non mesuré |
 | Couverture tests unitaires du cœur | ≥ 70 % (cible dossier) ; ≥ 85 % (objectif de ce projet) | tous | `pytest --cov` | **52 %** au départ (C0) |
-| IT-07 : 1 Go modifié sur 1 Mio | < 20 Mio transférés | C3 | `cluster_acceptance.py` (rsync) | à refaire avec TLS |
+| IT-07 : 1 Go modifié sur 1 Mio | < 20 Mio transférés | C3 | `tests/perf/bench_transport.py` | **≈ 1,0 Mio** (voir `docs/performance.md`) |
 | IT-12 : 30 min sans écho | compteur stable | C7 | — | non mesuré |
 | IT-15 : horloge +5 min | alerte émise (`clock_drift`) ; la décision de version n'en dépend plus | C2/C7 | `test_sequential_edit_*clock_one_hour*` | décision indépendante de l'horloge ; alerte à tester en C7 |
-| IT-17 : accès non autorisé refusé | refus journalisé | C3 | — | à faire |
+| IT-17 : accès non autorisé refusé | refus journalisé | C3 | `test_refusals_are_logged_without_telling_the_client`, `test_unpaired_client_*` | Couvert (unitaire) |
 
 ## Garde-fous C1 (exigences du prompt, hors dossier de référence)
 

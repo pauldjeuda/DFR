@@ -35,14 +35,13 @@ jobs:
       - name: Compiler le code Python
         run: |
           python -m compileall -q dfr tests
-          python -m py_compile scripts/ssh-gate
           node --check dfr/static/app.js
 
       - name: Vérifier les scripts shell
         run: |
           sudo apt-get update
           sudo apt-get install -y shellcheck
-          shellcheck scripts/build-deb.sh scripts/install.sh scripts/setup-ssh.sh \
+          shellcheck scripts/build-deb.sh scripts/install.sh \
             scripts/dfrd scripts/dfr-ctl scripts/dfr-web \
             packaging/debian/dfr.postinst packaging/debian/dfr.postrm packaging/debian/dfr.prerm
 
@@ -74,7 +73,7 @@ jobs:
         run: |
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            git ca-certificates python3 python3-flask python3-pytest
+            git ca-certificates python3 python3-flask python3-cryptography python3-pytest
       - name: Récupérer le dépôt
         uses: actions/checkout@v7
       - name: Versions réellement utilisées
@@ -113,8 +112,8 @@ jobs:
               export DEBIAN_FRONTEND=noninteractive
               apt-get update
               apt-get install -y --no-install-recommends \
-                build-essential debhelper dh-python python3-all python3-flask gunicorn \
-                rsync openssh-client openssh-server lintian
+                build-essential debhelper dh-python python3-all python3-flask python3-cryptography gunicorn \
+                lintian
 
               scripts/build-deb.sh
               package=$(find build -maxdepth 1 -type f -name "dfr_*_all.deb" -print -quit)
@@ -131,7 +130,6 @@ jobs:
               su -s /bin/sh dfr -c "test -w /etc/dfr/dfr.conf"
               test -x /usr/sbin/dfrd
               test -x /usr/bin/dfr-ctl
-              test -x /usr/sbin/dfr-setup-ssh
               dfrd --check --config /etc/dfr/dfr.conf
               dfr-ctl --check --config /etc/dfr/dfr.conf
               su -s /bin/sh dfr -c "dfrd --check --config /etc/dfr/dfr.conf && dfr-ctl --check --config /etc/dfr/dfr.conf"
