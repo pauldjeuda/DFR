@@ -1,0 +1,10 @@
+GABARIT — AUCUNE LICENCE N'EST ENCORE ACCORDÉE SUR LE CODE DE DFR.
+
+Le propriétaire du projet doit choisir une licence (par exemple MIT, Apache-2.0, GPL-3.0-or-later) puis :
+  1. créer le fichier LICENSE avec le texte complet de la licence retenue ;
+  2. remplacer la section « Files: * » de packaging/debian/copyright (année, titulaire, nom et texte de la licence) ;
+  3. ajouter le champ « license » dans pyproject.toml ;
+  4. supprimer ce fichier.
+
+Hors périmètre de ce choix : les polices Manrope et DotGothic16, déjà sous SIL Open Font License 1.1
+(textes dans dfr/static/fonts/LICENSE-*.txt).

@@ -1,3 +1,17 @@
+dfr (0.2.0) unstable; urgency=medium
+
+  * Transport TLS 1.3 mutuel (remplace SSH/rsync), appairage par code
+    à 6 chiffres.
+  * Garde-fous de données (racine absente, suppressions massives, pairs
+    absents) et vecteurs de versions.
+  * Installation sans configuration, interface web en français,
+    notifications de bureau, pages de manuel.
+  * Inventaire de réconciliation paginé, message clair si le disque est
+    plein, appairages consécutifs corrigés.
+  * Licence non choisie : voir debian/copyright (gabarit TODO-LICENCE).
+
+ -- Équipe DFR <dfr@example.invalid>  Wed, 16 Dec 2026 12:00:00 +0000
+
 dfr (0.1.0) unstable; urgency=medium
 
   * Première version de développement du démon et de l'interface locale.
