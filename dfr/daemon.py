@@ -17,7 +17,10 @@ from pathlib import Path
 
 from . import clock, safety, versions
 from .config import Config
+from .net import firewall, pairing
+from .net.discovery import Discovery
 from .net.server import NetServer
+from .net.trust import TrustStore
 from .state import State
 from .transport import Transport
 from .watcher import Watcher
@@ -68,6 +71,9 @@ class ControlHandler(socketserver.StreamRequestHandler):
                 self.wfile.write((json.dumps({"ok": False, "error": str(exc)}) + "\n").encode())
 
 
+NET_COMMANDS = {"discover", "pair-start", "pair-cancel", "pair-status", "pair-join", "revoke", "firewall"}
+
+
 class DFRDaemon:
     root_status = safety.RootStatus(True)
     _root_checked = 0.0
@@ -86,6 +92,8 @@ class DFRDaemon:
         self.root_status = safety.check_root(config, self.state)
         self.logger = make_logger(config)
         self.transport = Transport(config, self.state, self.log)
+        self.discovery = None
+        self.pairing = pairing.PairingHost(config, self.log, lambda peer: setattr(self, "reload_requested", True))
         self.pending = {}
         self.queued_pushes = {}
         self.confirmed_peers = {}
@@ -121,6 +129,35 @@ class DFRDaemon:
             raise ValueError("chemin sortant de la racine")
         return target
 
+    def net_control(self, action, args):
+        """Découverte, appairage, révocation, pare-feu (chantier C4)."""
+        if action == "discover":
+            known = set(self.config.peers)
+            return {"nodes": [{**n, "paired": n["node"] in known} for n in self.discovery.nodes()] if self.discovery else []}
+        if action == "pair-start": return self.pairing.start()
+        if action == "pair-cancel": self.pairing.stop(); return {"active": False}
+        if action == "pair-status": return self.pairing.status()
+        if action == "pair-join":
+            result = pairing.join(self.config, str(args.get("host", "")), str(args.get("code", "")),
+                                  int(args["port"]) if args.get("port") else None, self.log)
+            self.reload_requested = True
+            return result
+        if action == "revoke":
+            peer = str(args.get("peer", ""))
+            if not TrustStore(self.config.tls_peers_dir).remove(peer):
+                raise ValueError(f"« {peer} » n'est pas appairée")
+            self.transport.close()
+            self.reload_requested = True
+            self.log("warning", "peer_revoked", "", peer, "ok", 0, 0, f"« {peer} » a été retirée des machines de confiance")
+            return {"revoked": peer}
+        if action == "firewall":
+            host, port = args.get("host"), int(args.get("port") or self.config.tls_port)
+            local = firewall.local_firewall()
+            ports = [self.config.tls_port, self.config.pair_port]
+            return {"local": local, "ports": ports, "suggested_command": firewall.allow_command(local, ports) if local["active"] else "",
+                    "probe": firewall.probe(str(host), port) if host else None}
+        raise ValueError("commande inconnue")
+
     def control(self, request):
         action = request.get("command")
         if action == "status":
@@ -133,6 +170,7 @@ class DFRDaemon:
                 "last_success": self.last_sync, "root": str(self.config.root),
                 "state": state, "root_status": self.root_status.as_dict(), "pending_deletions": pending}
         if action == "safety": return self.safety_snapshot()
+        if action in NET_COMMANDS: return self.net_control(action, request.get("args") or {})
         if action == "confirm-deletes": return self.resolve_deletions(request.get("args") or {}, confirm=True)
         if action == "cancel-deletes": return self.resolve_deletions(request.get("args") or {}, confirm=False)
         if action == "confirm-root":
@@ -1071,6 +1109,10 @@ class DFRDaemon:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.net = NetServer(self.config, self.log)
         self.net.start()
+        self.discovery = Discovery(self.config, lambda: self.pairing.active) if self.config.discovery else None
+        if self.discovery:
+            try: self.discovery.start()
+            except RuntimeError as exc: self.log("warning", "discovery_unavailable", detail=str(exc)); self.discovery = None
         signal.signal(signal.SIGTERM, lambda *_: setattr(self, "running", False))
         signal.signal(signal.SIGINT, lambda *_: setattr(self, "running", False))
         signal.signal(signal.SIGHUP, lambda *_: setattr(self, "reload_requested", True))
@@ -1109,6 +1151,6 @@ class DFRDaemon:
                 self.reconcile_requested = False
                 self.reconcile(); next_reconcile = now + self.config.reconcile_interval_s
             time.sleep(0.05)
-        server.shutdown(); server.server_close(); self.net.stop(); self.transport.close(); self.watcher.close(); self.state.close()
+        server.shutdown(); server.server_close(); self.net.stop(); self.pairing.stop(); (self.discovery.stop() if self.discovery else None); self.transport.close(); self.watcher.close(); self.state.close()
         try: self.config.socket.unlink()
         except FileNotFoundError: pass
