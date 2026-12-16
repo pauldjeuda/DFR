@@ -123,6 +123,7 @@ fichiers est refusé (`root_unavailable`, voulu). **La mise à niveau par `apt i
 8. [#8 — C7 qualification](https://github.com/pauldjeuda/DFR/pull/8)
 9. [PR C8 — conformité, documentation, release](https://github.com/pauldjeuda/DFR/pull/9)
 10. [PR #10 — correctif : suppression perdue après réception](https://github.com/pauldjeuda/DFR/pull/10)
+11. PR #11 — optimisation de la réconciliation (CPU 14,5 → 3–7 %, RSS 72–78 → 53–64 Mio ; seuils toujours non tenus)
 
 ## Annexe : notes détaillées par chantier (conservées de l'historique du rapport)
 

@@ -63,7 +63,24 @@ Seuils : ceux de `docs/exigences-trace.md`, **inchangés**.
 | 10 000 fichiers (200 o) convergés sur 3 nœuds, files vides | critère d'essai : < 900 s | 625 s (réconciliation 300 s) ; 441 s avec réconciliation 60 s | **Tenu** (lent : voir ci-dessous) |
 | Mémoire résidente par démon à 10 000 fichiers | < 50 Mo (cible « à confirmer ») | 72 / 70 / 78 Mio | **NON tenu** |
 | CPU moyen au repos à 10 000 fichiers (fenêtre de 310 s) | < 2 % d'un cœur (cible « à confirmer ») | 14,7 / 14,1 / 14,5 % | **NON tenu** |
+| — après optimisation (chantier perf, PR #11), mêmes conditions : convergence 10 000 fichiers | critère d'essai : < 900 s | 94 s | **Tenu** |
+| — après optimisation : mémoire résidente à 10 000 fichiers | < 50 Mo | 64 / 53 / 56 Mio | **NON tenu** (en baisse) |
+| — après optimisation : CPU au repos (310 s) | < 2 % d'un cœur | 3,1 / 6,3 / 7,4 % | **NON tenu** (en baisse, de 14,5 %) |
 | Débit gros fichier, connexions | voir C3 ci-dessus (1 Gio en 1,9 s en local) ; **nombre de connexions non mesuré** | — | **Non vérifié** |
+
+## Chantier d'optimisation (PR #11) — mesuré, seuils inchangés
+
+Cause trouvée par profilage (cProfile, 3 000 fichiers, une réconciliation : 7,5 s de CPU) : chaque passage envoyait **un `stat`
+par fichier et par pair** et ré-enregistrait (commit) chaque fichier. Correctifs : (1) l'inventaire déjà reçu du pair sert de
+réponse (0 `stat` par fichier) ; (2) plus de commit quand rien ne change ; (3) opération `digest` : si l'empreinte d'arbre du pair
+égale la nôtre, l'inventaire n'est pas demandé ; un passage complet est refait tous les 12 passages (≈ 1 h) ; (4) les fichiers
+inchangés (taille, mtime, inode) et identiques chez tous les pairs ne repassent plus par `_sync_path`.
+Résultat sur 3 démons réels, 10 000 fichiers (`test_01c`, un seul essai par état — dispersion non mesurée) :
+convergence 625 → 94 s ; RSS 72/70/78 → 64/53/56 Mio ; CPU « au repos » 14,7/14,1/14,5 → 3,1/6,3/7,4 %.
+**Les deux seuils (mémoire < 50 Mo, CPU < 2 %) restent non tenus**, `test_01c` échoue donc toujours, volontairement.
+Reste à faire : mesurer le RSS à 0 fichier (part de l'interpréteur) ; profiler la fenêtre de repos des nœuds b et c
+(plus coûteux que a, cause non identifiée) ; vérifier que la fenêtre de 310 s ne contient plus de passage complet ni
+d'indexation tardive.
 
 ## Lecture honnête et correctifs proposés (non implémentés dans C7)
 

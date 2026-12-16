@@ -123,6 +123,12 @@ class Transport:
         self._clock(peer_id, result)
         return result
 
+    def digest(self, peer_id: str) -> dict:
+        """Empreinte de l'arbre du pair (voir State.tree_digest) ; échoue chez un pair qui ne connaît pas l'opération."""
+        result = self.call(peer_id, ["digest"], timeout=60)
+        self._clock(peer_id, result)
+        return result
+
     def list(self, peer_id: str):
         """Inventaire complet du pair, reconstitué page par page (une trame est limitée à 1 Mio)."""
         files, tombstones, result = [], [], {}

@@ -20,6 +20,9 @@ Format inspiré de « Keep a Changelog ». Aucune version n'est publiée : le ta
 - Le compte système `dfr` n'a plus de shell (`nologin`).
 - La liste d'inventaire de réconciliation est paginée (1 500 entrées par page).
 
+### Performance
+- Réconciliation incrémentale : 0 `stat` par fichier au repos, opération réseau `digest` (empreinte d'arbre ; passage complet tous les 12 passages ; un pair ancien sans `digest` retombe sur l'inventaire complet), plus de commit inutile. 10 000 fichiers : convergence 625 → 94 s. Seuils CPU (< 2 %) et mémoire (< 50 Mo) **toujours non tenus** (3–7 % ; 53–64 Mio) : voir `docs/performance.md`.
+
 ### Corrigé
 - Suppression perdue : un fichier supprimé aussitôt après son arrivée pouvait réapparaître partout (3 causes ; 8 échecs sur 20 avant, 0 sur 30 après). Un fichier recréé après suppression n'est plus re-supprimé.
 - Appairages consécutifs : « Address already in use ».
