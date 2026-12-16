@@ -72,13 +72,24 @@ class TrustStore:
     def remove(self, peer_id: str) -> bool:
         """Révoque un pair : son certificat n'est plus accepté dès la prochaine connexion."""
         found = False
-        for suffix in (".crt", ".json"):
+        for suffix in (".crt", ".json", ".paused"):
             try:
                 (self.directory / f"{peer_id}{suffix}").unlink()
                 found = found or suffix == ".crt"
             except FileNotFoundError:
                 pass
         return found
+
+    def is_paused(self, peer_id: str) -> bool:
+        return (self.directory / f"{peer_id}.paused").exists()
+
+    def set_paused(self, peer_id: str, paused: bool) -> None:
+        marker = self.directory / f"{peer_id}.paused"
+        if paused:
+            self.directory.mkdir(parents=True, exist_ok=True)
+            marker.write_text("1")
+        else:
+            marker.unlink(missing_ok=True)
 
     def paired(self) -> dict[str, str]:
         """id du pair → empreinte de son certificat."""

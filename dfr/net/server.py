@@ -327,7 +327,7 @@ class _Handler(socketserver.BaseRequestHandler):
                 header = recv_header(conn, eof_ok=True)
                 if header is None:
                     return
-                if certs.fingerprint_der(der) not in server.trust.snapshot()[0]:
+                if certs.fingerprint_der(der) not in server.trust.snapshot()[0] or server.trust.is_paused(peer_id):
                     return  # pair révoqué pendant la session : coupé immédiatement
                 if not self._dispatch(conn, session, header):
                     return
