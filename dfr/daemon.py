@@ -431,8 +431,14 @@ class DFRDaemon:
         if previous is None or previous["sha256"] != current_digest:
             # Modification locale : ce nœud incrémente SON compteur (aucune horloge n'intervient).
             st0 = source.lstat()
+            if previous:
+                base_vv = versions.parse(previous["vv"])
+            else:
+                # Fichier recréé après une suppression : il a « vu » cette suppression, sinon elle l'emporterait (C7).
+                tomb0 = self.state.tombstone(rel)
+                base_vv = versions.parse(tomb0["vv"]) if tomb0 is not None else {}
             self.state.record_file(rel, st0.st_size, st0.st_mtime_ns, current_digest, synced=False, inode=st0.st_ino,
-                                   vv=versions.bump(versions.parse(previous["vv"]) if previous else {}, self.config.node_id))
+                                   vv=versions.bump(base_vv, self.config.node_id))
         for peer_id in self.config.peers:
             try:
                 stat = source.lstat(); digest = current_digest
@@ -1105,6 +1111,7 @@ class DFRDaemon:
             for rel, metadata in sorted(index.items()):
                 if rel in local_paths: continue
                 if rel in awaiting: continue  # suppression locale en attente : on ne retélécharge pas en douce
+                if metadata.get("dirty"): continue  # le pair n'a pas encore enregistré ce fichier : prochaine passe (C7)
                 try:
                     self.safe_path(rel)
                     tomb = self.state.tombstone(rel)

@@ -145,8 +145,14 @@ def remote(config, operation, values, state=None):
                     if not (statmod.S_ISREG(st.st_mode) or statmod.S_ISLNK(st.st_mode)): continue
                     tomb = state.db.execute("SELECT mtime_ns FROM tombstones WHERE path=?", (rel,)).fetchone()
                     if tomb and int(tomb[0]) >= st.st_mtime_ns: continue
+                    digest = state.cached_fingerprint(p, rel)
+                    row = state.file(rel)
+                    # `dirty` (C7) : ce nœud n'a pas encore enregistré ce contenu ; son vecteur de versions est donc vide ou
+                    # périmé. Un pair qui le récupérerait maintenant ne saurait pas qu'il l'a vu : sa propre suppression
+                    # serait alors jugée « concurrente » et le fichier reviendrait.
                     rows.append({"path": rel, "size": st.st_size, "mtime_ns": st.st_mtime_ns,
-                                 "sha256": state.cached_fingerprint(p, rel), "vv": state.file_vv(rel),
+                                 "sha256": digest, "vv": versions.parse(row["vv"]) if row else {},
+                                 "dirty": row is None or row["sha256"] != digest,
                                  "type": "symlink" if p.is_symlink() else "file"})
                 except (OSError, ValueError): continue
             result = {**header, "files": rows, "next": more}
