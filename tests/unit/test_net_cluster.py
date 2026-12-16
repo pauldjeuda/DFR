@@ -145,3 +145,64 @@ def test_push_decided_before_a_deletion_does_not_bring_the_file_back(cluster):
     a.write("f.txt", "v2 recréé")
     sync_all(cluster, rounds=4)
     assert b.read("f.txt") == c.read("f.txt") == "v2 recréé"
+
+
+def test_steady_state_reconcile_asks_no_per_file_stat_but_still_sees_changes(cluster):
+    """Perf C7+ : au repos, l'inventaire du pair suffit (0 `stat` par fichier) ; un changement de contenu ou de mode est vu."""
+    a, b, c = cluster["node-a"], cluster["node-b"], cluster["node-c"]
+    for i in range(20):
+        a.write(f"d/f{i}.txt", f"contenu {i}")
+    sync_all(cluster, rounds=4)
+    a.reconcile(); b.reconcile(); c.reconcile()  # remet tout en état « confirmé »
+    calls = []
+    real = a.daemon.transport.stat
+    a.daemon.transport.stat = lambda peer, rel: (calls.append(rel), real(peer, rel))[1]
+    synced = []
+    real_sync = a.daemon._sync_path
+    a.daemon._sync_path = lambda rel, *args, **kw: (synced.append(rel), real_sync(rel, *args, **kw))[1]
+    a.reconcile()
+    a.daemon._sync_path = real_sync
+    assert calls == [], f"{len(calls)} appels stat inutiles"
+    assert not [r for r in synced if r.startswith("d/f")], "fichiers inchangés re-traités un par un"
+    # Changement de contenu : détecté et propagé malgré le raccourci.
+    a.daemon.transport.stat = real
+    a.write("d/f3.txt", "nouveau contenu")
+    a.tick(); sync_all(cluster, rounds=3)
+    assert b.read("d/f3.txt") == c.read("d/f3.txt") == "nouveau contenu"
+    # Changement de mode seul : propagé aussi.
+    (a.root / "d" / "f4.txt").chmod(0o600)
+    a.daemon.pending["d/f4.txt"] = 0
+    sync_all(cluster, rounds=3)
+    assert (b.root / "d" / "f4.txt").stat().st_mode & 0o777 == 0o600
+
+
+def test_reconcile_skips_the_inventory_when_tree_digests_match_and_falls_back_otherwise(cluster):
+    """Perf C7+ : arbres identiques = aucun inventaire demandé ; un écart ou le passage complet périodique le redemande."""
+    from dfr import daemon as daemon_module
+    a, b, c = cluster["node-a"], cluster["node-b"], cluster["node-c"]
+    for i in range(15):
+        a.write(f"d/f{i}.txt", f"contenu {i}")
+    a.mkdir("vide")
+    sync_all(cluster, rounds=4)
+    for node in (a, b, c):
+        node.reconcile()  # 1er passage de chaque démon = passage complet
+    lists, real = [], a.daemon.transport.list
+    a.daemon.transport.list = lambda peer: (lists.append(peer), real(peer))[1]
+    a.reconcile()
+    assert lists == [], "arbres identiques : aucun inventaire"
+    assert a.daemon.state.tree_digest()[0] == b.daemon.state.tree_digest()[0] == c.daemon.state.tree_digest()[0]
+    # Un écart (fichier créé par b, pas encore connu de a) : l'empreinte diffère, l'inventaire est redemandé et le fichier arrive.
+    b.write("d/nouveau.txt", "du côté de b")
+    b.daemon.pending.clear()
+    b.daemon._process_due_paths(["d/nouveau.txt"])
+    b.daemon.queued_pushes.clear()  # b n'a rien poussé : a doit l'apprendre par sa réconciliation
+    a.reconcile()
+    assert set(lists) == {"node-b"} or "node-b" in lists
+    assert a.read("d/nouveau.txt") == "du côté de b"
+    # Passage complet périodique.
+    lists.clear()
+    sync_all(cluster, rounds=2)
+    a.daemon._reconcile_passes = 0
+    for _ in range(daemon_module.FULL_RECONCILE_EVERY):
+        a.reconcile()
+    assert lists, "un passage complet est refait périodiquement"

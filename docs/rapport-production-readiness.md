@@ -16,7 +16,7 @@ exécutés, et le produit n'a été essayé en vrai que sur Ubuntu 24.04 sans sy
 | C4 Découverte et appairage | [#5](https://github.com/pauldjeuda/DFR/pull/5) (base #4) | **Livré** (SPAKE2 non audité ; multicast non testé sur un vrai réseau) | 369 tests ; `docs/appairage.md` |
 | C5 Installation zéro configuration | [#6](https://github.com/pauldjeuda/DFR/pull/6) (base #5) | **Livré** (`.deb` installé/réinstallé/purgé sur Ubuntu 24.04, sans systemd actif) | `docs/architecture-decisions.md`, `docs/installation.md` |
 | C6 Interface web (14 écrans) | [#7](https://github.com/pauldjeuda/DFR/pull/7) (base #6) | **Livré avec écarts** : seuil visuel 4,0 atteint sur **aucun** écran | 455 tests ; e2e Playwright, axe-core 0 violation ; `docs/ui-ecarts-design.md` |
-| C7 Qualification | [#8](https://github.com/pauldjeuda/DFR/pull/8) (base #7) | **Livré partiellement** : 10 scénarios sur 14 exécutés (Ubuntu 24.04), seuils mémoire et CPU **non tenus** | `docs/qualification.md`, `docs/performance.md` ; 3 défauts réels corrigés |
+| C7 Qualification | [#8](https://github.com/pauldjeuda/DFR/pull/8) (base #7) | **Livré partiellement** : 10 scénarios sur 14 exécutés (Ubuntu 24.04), seuils mémoire et CPU **non tenus au moment de la PR #8** (tenus après la PR #11, voir ci-dessous) | `docs/qualification.md`, `docs/performance.md` ; 3 défauts réels corrigés |
 | C8 Conformité, documentation, release | PR #9 (base #8) | **Livré avec réserve** : licence MIT ajoutée (propriétaire : Paul DJEUDA) ; tag non créé | `CHANGELOG.md`, 6 documents français, 5 pages de manuel, `debian/copyright`, version 0.2.0 |
 
 Les PR sont **empilées** (chacune repose sur la précédente). Aucune n'est fusionnée.
@@ -43,8 +43,10 @@ Détail et tests : `docs/exigences-trace.md`.
 | F14 | Export CSV/JSON, filtres | **Couvert** |
 | F15 | Configuration depuis l'interface | **Couvert** |
 
-Seuils chiffrés : latence < 2 s / < 5 s **tenue** (médiane 0,25 s) ; mémoire à 10 000 fichiers **NON tenue** (70–78 Mio pour 50) ;
-CPU au repos **NON tenu** (≈ 14 % pour 2 %). **Aucun seuil n'a été modifié** ; correctifs proposés dans `docs/performance.md`.
+Seuils chiffrés : latence < 2 s / < 5 s **tenue** (médiane 0,25 s). Mémoire et CPU à 10 000 fichiers : **NON tenus** à la PR #8
+(70–78 Mio de RSS, ≈ 14 %) ; **après la PR #11** : CPU au repos 0,4–0,5 % (**tenu**, 3 mesures) et mémoire privée 33–48 Mio
+(**tenue, marge faible** : un essai à 53 Mio sur un nœud). Le propriétaire a précisé que « 50 Mo » s'entend en mémoire privée.
+**Aucun seuil n'a été modifié** ; mesures dans `docs/performance.md`.
 Couverture unitaire : **81 %** sur `dfr/` (459 tests) ; cible du projet 85 % **non atteinte**.
 
 ## 3. Écrans du design 01–14
@@ -123,6 +125,7 @@ fichiers est refusé (`root_unavailable`, voulu). **La mise à niveau par `apt i
 8. [#8 — C7 qualification](https://github.com/pauldjeuda/DFR/pull/8)
 9. [PR C8 — conformité, documentation, release](https://github.com/pauldjeuda/DFR/pull/9)
 10. [PR #10 — correctif : suppression perdue après réception](https://github.com/pauldjeuda/DFR/pull/10)
+11. PR #11 — optimisation de la réconciliation (CPU au repos 14,5 → 0,5 % ; mémoire privée 33–48 Mio ; test_01c passe)
 
 ## Annexe : notes détaillées par chantier (conservées de l'historique du rapport)
 

@@ -20,7 +20,7 @@ conteneur) a servi. Les tests unitaires, eux, tournent déjà sur les 4 distribu
 |---|---|---|---|---|
 | 1 | Création / modification / suppression / renommage sur 3 nœuds | `test_01a` | état identique sur 3 nœuds (SHA-256) | **Réussi** (*) |
 | 1 | Rafale de 1 000 fichiers | `test_01b` | < 60 s, 2 pairs identiques | **Réussi** : 6,6 s |
-| 1 | Arborescence de 10 000 fichiers | `test_01c` | < 900 s, files vides ; mémoire < 50 Mo ; CPU repos < 2 % | **Convergence réussie (625 s) ; seuils mémoire (72–78 Mio) et CPU (14 %) NON tenus**, voir `docs/performance.md` |
+| 1 | Arborescence de 10 000 fichiers | `test_01c` | < 900 s, files vides ; mémoire < 50 Mo ; CPU repos < 2 % | **Réussi après le chantier perf (PR #11)** : convergence 94 s ; mémoire privée 48 / 34 / 33 Mio ; CPU au repos 0,4 / 0,5 / 0,5 % (avant : 625 s, 72–78 Mio de RSS, 14 %). Variabilité : un autre essai a donné 53 Mio sur un nœud ; voir `docs/performance.md` |
 | 1 | Latence petit fichier | `test_01d` | < 5 s | **Réussi** : médiane 0,25 s |
 | 2 | Coupure réseau pendant un transfert, reprise | `test_02` | SHA-256 identique, 1 seul fichier, aucun partiel visible | **Réussi** (pair rendu muet par SIGSTOP, pas une vraie coupure réseau) |
 | 3 | Disque plein (tmpfs 12 Mio) | `test_03` | aucun fichier tronqué visible ; reprise après libération | **Réussi** ; message clair ajouté (voir trouvailles) |
@@ -70,7 +70,7 @@ conteneur) a servi. Les tests unitaires, eux, tournent déjà sur les 4 distribu
 * **Limite de mesure** : 0 échec sur 30 n'est pas une preuve d'absence (borne haute à 95 % ≈ 10 %) ; seule une campagne plus longue,
   sur plusieurs machines, la réduirait. Un fichier **seul** dans le dossier partagé, supprimé, vide la racine : DFR le traite
   comme un disque perdu (C1) et le restaure depuis les pairs — comportement voulu, mais surprenant pour l'utilisateur.
-* **Seuils mémoire et CPU non tenus à 10 000 fichiers** (voir `docs/performance.md`, correctifs proposés).
+* **Seuils mémoire et CPU à 10 000 fichiers** : tenus après la PR #11, avec une marge mémoire faible et variable (voir `docs/performance.md`).
 * Pairs b↔c se retransmettent des fichiers déjà reçus de a (travail redondant).
 * L'état « disque plein » n'est pas encore présenté à l'utilisateur dans l'interface (hors périmètre).
 * Scénario 2 : un pair figé (SIGSTOP) n'est pas une coupure réseau (perte de paquets, RST, changement d'adresse).
