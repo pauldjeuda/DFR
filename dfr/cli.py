@@ -255,6 +255,16 @@ def main(argv=None):
             ap=argparse.ArgumentParser(prog="dfr-ctl logs", add_help=False); ap.add_argument("--limit",type=int,default=200); ap.add_argument("--offset",type=int,default=0)
             ap.add_argument("--node"); ap.add_argument("--type"); ap.add_argument("--level"); ap.add_argument("--from",dest="from_"); ap.add_argument("--to")
             f=ap.parse_args(opts.args); result=local_control(config,"logs",{"limit":f.limit,"offset":f.offset,"node":f.node,"type":f.type,"level":f.level,"from":f.from_,"to":f.to})
+        elif cmd in ("discover", "pair-start", "pair-cancel", "pair-status"): result = local_control(config, cmd)
+        elif cmd == "pair-join":
+            if len(opts.args) < 2: raise ValueError("usage : dfr-ctl pair-join HÔTE CODE [PORT]")
+            result = local_control(config, cmd, {"host": opts.args[0], "code": opts.args[1],
+                                                 "port": int(opts.args[2]) if len(opts.args) > 2 else None})
+        elif cmd == "revoke":
+            if len(opts.args) != 1: raise ValueError("usage : dfr-ctl revoke ID_PAIR")
+            result = local_control(config, cmd, {"peer": opts.args[0]})
+        elif cmd == "firewall":
+            result = local_control(config, cmd, {"host": opts.args[0] if opts.args else None})
         elif cmd == "identity":
             from .net import certs
             fp = certs.ensure(config.node_id, config.tls_cert, config.tls_key)
