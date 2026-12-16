@@ -78,9 +78,18 @@ inchangés (taille, mtime, inode) et identiques chez tous les pairs ne repassent
 Résultat sur 3 démons réels, 10 000 fichiers (`test_01c`, un seul essai par état — dispersion non mesurée) :
 convergence 625 → 94 s ; RSS 72/70/78 → 64/53/56 Mio ; CPU « au repos » 14,7/14,1/14,5 → 3,1/6,3/7,4 %.
 **Les deux seuils (mémoire < 50 Mo, CPU < 2 %) restent non tenus**, `test_01c` échoue donc toujours, volontairement.
-Reste à faire : mesurer le RSS à 0 fichier (part de l'interpréteur) ; profiler la fenêtre de repos des nœuds b et c
-(plus coûteux que a, cause non identifiée) ; vérifier que la fenêtre de 310 s ne contient plus de passage complet ni
-d'indexation tardive.
+Diagnostic complémentaire (journal `reconcile_pass`, ajouté : durée, CPU et pairs « rapides » de chaque passage) :
+* un passage **rapide avec tous les pairs coûte 0,3 à 0,6 s de CPU** à 10 000 fichiers (état stable) ; avec une
+  réconciliation toutes les 60 s, le CPU moyen mesuré sur 120 s est ≈ 1 % sur les 3 nœuds (un essai) ;
+* la fenêtre de 310 s de `test_01c`, qui démarre ≈ 2 min après la convergence, contient encore **un passage non rapide**
+  (7 à 21 s de CPU : les empreintes d'arbre diffèrent encore transitoirement entre nœuds, cause non élucidée) ; c'est lui
+  qui fait dépasser 2 % (2,6 / 5,2 / 6,4 % sur un second essai). Sur 3 000 fichiers, les trois bases sont identiques 60 s
+  après la convergence ;
+* **mémoire** : 41 Mio mesurés à 0 fichier (≈ 31 Mio d'imports : cryptography, Flask…) ; à 10 000 fichiers 53–75 Mio selon
+  le moment (pic pendant les passages complets). Le seuil de 50 Mo ne laisse que ≈ 9 Mio pour l'inventaire : il n'est pas
+  atteignable sans changer l'architecture (inventaire par pages) ou sans relever le seuil, *décision du propriétaire* — non modifié.
+
+Reste à faire : élucider pourquoi les empreintes divergent encore après la convergence ; pagination de l'inventaire.
 
 ## Lecture honnête et correctifs proposés (non implémentés dans C7)
 
