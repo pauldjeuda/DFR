@@ -1,7 +1,7 @@
 # Rapport de préparation à la production — DFR 0.2.0
 
 *Rédigé le 2026-12-16, à la fin des chantiers C0 à C8.* **Verdict honnête : les neuf chantiers sont livrés sous forme de PR, mais
-DFR n'est PAS qualifié pour la production.** Les PR ne sont pas fusionnées, aucun tag n'est créé, la licence n'est pas choisie,
+DFR n'est PAS qualifié pour la production.** Les PR ne sont pas fusionnées, aucun tag n'est créé, la licence (MIT, Paul DJEUDA) vient d'être ajoutée à la demande du propriétaire,
 deux seuils de performance ne sont pas tenus, quatre scénarios de qualification et la matrice de distributions n'ont jamais été
 exécutés, et le produit n'a été essayé en vrai que sur Ubuntu 24.04 sans systemd. Une CI verte ne vaut pas qualification.
 
@@ -17,7 +17,7 @@ exécutés, et le produit n'a été essayé en vrai que sur Ubuntu 24.04 sans sy
 | C5 Installation zéro configuration | [#6](https://github.com/pauldjeuda/DFR/pull/6) (base #5) | **Livré** (`.deb` installé/réinstallé/purgé sur Ubuntu 24.04, sans systemd actif) | `docs/architecture-decisions.md`, `docs/installation.md` |
 | C6 Interface web (14 écrans) | [#7](https://github.com/pauldjeuda/DFR/pull/7) (base #6) | **Livré avec écarts** : seuil visuel 4,0 atteint sur **aucun** écran | 455 tests ; e2e Playwright, axe-core 0 violation ; `docs/ui-ecarts-design.md` |
 | C7 Qualification | [#8](https://github.com/pauldjeuda/DFR/pull/8) (base #7) | **Livré partiellement** : 10 scénarios sur 14 exécutés (Ubuntu 24.04), seuils mémoire et CPU **non tenus** | `docs/qualification.md`, `docs/performance.md` ; 3 défauts réels corrigés |
-| C8 Conformité, documentation, release | PR #9 (base #8) | **Livré avec réserve** : licence en gabarit `TODO-LICENCE` ; tag non créé | `CHANGELOG.md`, 6 documents français, 5 pages de manuel, `debian/copyright`, version 0.2.0 |
+| C8 Conformité, documentation, release | PR #9 (base #8) | **Livré avec réserve** : licence MIT ajoutée (propriétaire : Paul DJEUDA) ; tag non créé | `CHANGELOG.md`, 6 documents français, 5 pages de manuel, `debian/copyright`, version 0.2.0 |
 
 Les PR sont **empilées** (chacune repose sur la précédente). Aucune n'est fusionnée.
 
@@ -71,8 +71,8 @@ Détail des écarts : `docs/ui-ecarts-design.md`. Écart visuel = distance mesur
 ## 4. Écarts connus, risques résiduels, éléments non vérifiés
 
 **Écarts avec la mission**
-* **Licence non choisie** : seul le gabarit `LICENSE.TODO-LICENCE` et une section `TODO-LICENCE` dans `packaging/debian/copyright`
-  existent ; aucun `LICENSE` définitif. Le paquet ne doit pas être publié ainsi.
+* **Licence** : MIT, © 2026 Paul DJEUDA (`LICENSE`, `packaging/debian/copyright`, `pyproject.toml`), choisie par le propriétaire.
+  Non vérifié : l'accord de tiers éventuels (employeur, autres contributeurs) sur ce choix.
 * Couverture sous la cible de 85 % (voir §2). Régression visuelle sous la cible (voir §3).
 * Messages de commit de C0 en français ; les suivants en anglais.
 
@@ -96,7 +96,7 @@ Détail des écarts : `docs/ui-ecarts-design.md`. Écart visuel = distance mesur
 
 ## 5. Décisions que le propriétaire doit prendre
 
-1. **Licence** du code (MIT / Apache-2.0 / GPL-3.0-or-later / autre) — **bloque toute publication** ; compléter `LICENSE`, `packaging/debian/copyright`, `pyproject.toml`.
+1. ~~Licence du code~~ : **tranchée** (MIT, Paul DJEUDA), appliquée dans `LICENSE`, `packaging/debian/copyright`, `pyproject.toml`.
 2. **Publication du tag `v0.2.0`** : non créé ; à créer après fusion des PR (la CI construit alors la release).
 3. **Politique de rétention** : tombstones 7 jours et acquittement, pair « périmé » après 30 jours, corbeille 7 jours, `percent_min_files = 10`.
 4. **Seuils mémoire (50 Mo) et CPU (2 %)** : les relever (≈ 100 Mio / à définir) ou financer le chantier d'optimisation (réconciliation par empreintes d'arbre).
@@ -132,7 +132,7 @@ délais. Un client qui envoie du bruit sur le port d'appairage peut consommer le
 limité à 5 minutes). Le code est visible de qui voit l'écran de la machine hôte : c'est voulu.
 
 **C5 — ce qui a réellement été exécuté / non vérifié** : le `.deb` a été construit, `lintian` lancé (seule erreur : `no-copyright-file`,
-attendu tant que la licence n'est pas choisie ; avertissements de pages de manuel, C8), puis **installé, réinstallé avec
+aujourd'hui résolu par `debian/copyright` ; avertissements de pages de manuel, C8), puis **installé, réinstallé avec
 configuration modifiée, et purgé** dans le conteneur de travail (Ubuntu 24.04) : compte `nologin`, groupe, droits `2775`,
 configuration créée puis conservée, comptes humains ajoutés au groupe, fichier utilisateur conservé après purge. Le démon a été
 lancé à la main sous le compte `dfr` (socket, certificats, appairage ouvert). **Non vérifié** : démarrage/redémarrage réels

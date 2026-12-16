@@ -3,15 +3,9 @@ Upstream-Name: dfr
 Upstream-Contact: Équipe DFR <dfr@example.invalid>
 Source: https://github.com/pauldjeuda/DFR
 
-# ATTENTION — GABARIT PROVISOIRE (TODO-LICENCE).
-# Le propriétaire du projet n'a pas encore choisi la licence du code de DFR. Tant que ce choix manque, AUCUNE licence n'est
-# accordée sur le code ci-dessous et ce paquet ne doit pas être publié. Voir LICENSE.TODO-LICENCE.
-
 Files: *
-Copyright: TODO-LICENCE : année et titulaire des droits du code de DFR
-License: TODO-LICENCE
- Licence du code de DFR non choisie (MIT, Apache-2.0, GPL-3.0-or-later ou autre : décision du propriétaire).
- Remplacer cette section par la licence retenue et son texte complet avant toute diffusion.
+Copyright: 2026 Paul DJEUDA
+License: MIT
 
 Files: dfr/static/fonts/manrope-*.woff2 design/fonts/manrope-*.woff2
 Copyright: 2019 The Manrope Project Authors (https://github.com/googlefonts/manrope)
@@ -26,3 +20,22 @@ License: OFL-1.1
  Cette police est distribuée sous la licence SIL Open Font License, version 1.1.
  Texte complet : /usr/lib/python3/dist-packages/dfr/static/fonts/LICENSE-dotgothic16.txt
  (et http://scripts.sil.org/OFL).
+
+License: MIT
+ Permission is hereby granted, free of charge, to any person obtaining a copy
+ of this software and associated documentation files (the "Software"), to deal
+ in the Software without restriction, including without limitation the rights
+ to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ copies of the Software, and to permit persons to whom the Software is
+ furnished to do so, subject to the following conditions:
+ .
+ The above copyright notice and this permission notice shall be included in
+ all copies or substantial portions of the Software.
+ .
+ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ SOFTWARE.

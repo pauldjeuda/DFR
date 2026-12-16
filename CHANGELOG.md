@@ -5,6 +5,7 @@ Format inspiré de « Keep a Changelog ». Aucune version n'est publiée : le ta
 ## [0.2.0] — 2026-12-16 (non publiée)
 
 ### Ajouté
+- Licence MIT (titulaire : Paul DJEUDA).
 - Transport TLS 1.3 à authentification mutuelle ; identité d'un appareil = empreinte SHA-256 de son certificat.
 - Appairage par code à 6 chiffres (SPAKE2), découverte des appareils du réseau local.
 - Garde-fous : dossier partagé absent/vide/remplacé (`root_unavailable`), suppressions massives suspendues, appareils absents
@@ -26,7 +27,6 @@ Format inspiré de « Keep a Changelog ». Aucune version n'est publiée : le ta
 - `list` ne modifie plus l'état du pair interrogé.
 
 ### Limites connues
-- Licence du code non choisie (`LICENSE.TODO-LICENCE`).
 - À 10 000 fichiers : mémoire 70–78 Mio et CPU au repos ≈ 14 % (seuils du projet : 50 Mo et 2 %) — non tenus.
 - Un fichier supprimé dans la seconde qui suit son arrivée peut réapparaître.
 - Rendu visuel : écarts mesurés avec le design (`docs/ui-ecarts-design.md`).

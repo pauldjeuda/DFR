@@ -8,7 +8,7 @@ dfr (0.2.0) unstable; urgency=medium
     notifications de bureau, pages de manuel.
   * Inventaire de réconciliation paginé, message clair si le disque est
     plein, appairages consécutifs corrigés.
-  * Licence non choisie : voir debian/copyright (gabarit TODO-LICENCE).
+  * Licence MIT, titulaire Paul DJEUDA (voir debian/copyright).
 
  -- Équipe DFR <dfr@example.invalid>  Wed, 16 Dec 2026 12:00:00 +0000
 

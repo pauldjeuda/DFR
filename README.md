@@ -4,8 +4,7 @@ DFR garde **le même dossier sur plusieurs ordinateurs Linux** (2 à 5), sans se
 Internet. On l'installe avec un seul fichier `.deb`, on relie les ordinateurs avec un code à 6 chiffres, on dépose ses fichiers
 dans le dossier `~/DFR`.
 
-> **État : version 0.2.0 non publiée, en cours de qualification.** Aucune licence n'est encore choisie
-> (voir `LICENSE.TODO-LICENCE`). Lire `docs/rapport-production-readiness.md` avant tout usage sur des données importantes,
+> **État : version 0.2.0 non publiée, en cours de qualification.** Licence MIT. Lire `docs/rapport-production-readiness.md` avant tout usage sur des données importantes,
 > et faire une sauvegarde indépendante : **la réplication n'est pas une sauvegarde**.
 
 ## Pour commencer
@@ -51,5 +50,5 @@ release). **Le tag `v0.2.0` n'a pas été créé** : c'est une décision du prop
 
 ## Licence
 
-À définir par le propriétaire avant toute publication : voir `LICENSE.TODO-LICENCE` et `packaging/debian/copyright`.
-Les polices Manrope et DotGothic16 sont sous SIL Open Font License 1.1.
+MIT, © 2026 Paul DJEUDA : voir [LICENSE](LICENSE). Les polices Manrope et DotGothic16 sont sous SIL Open Font License 1.1
+(`dfr/static/fonts/LICENSE-*.txt`).
