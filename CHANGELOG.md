@@ -21,6 +21,7 @@ Format inspiré de « Keep a Changelog ». Aucune version n'est publiée : le ta
 - La liste d'inventaire de réconciliation est paginée (1 500 entrées par page).
 
 ### Corrigé
+- Suppression perdue : un fichier supprimé aussitôt après son arrivée pouvait réapparaître partout (3 causes ; 8 échecs sur 20 avant, 0 sur 30 après). Un fichier recréé après suppression n'est plus re-supprimé.
 - Appairages consécutifs : « Address already in use ».
 - Réconciliation impossible au-delà de ≈ 7 000 fichiers (trame de plus de 1 Mio).
 - Disque plein chez le destinataire : message clair « espace disque insuffisant » au lieu d'une connexion coupée.
@@ -28,7 +29,6 @@ Format inspiré de « Keep a Changelog ». Aucune version n'est publiée : le ta
 
 ### Limites connues
 - À 10 000 fichiers : mémoire 70–78 Mio et CPU au repos ≈ 14 % (seuils du projet : 50 Mo et 2 %) — non tenus.
-- Un fichier supprimé dans la seconde qui suit son arrivée peut réapparaître.
 - Rendu visuel : écarts mesurés avec le design (`docs/ui-ecarts-design.md`).
 - Voir `docs/rapport-production-readiness.md` pour la liste complète et les éléments non vérifiés.
 

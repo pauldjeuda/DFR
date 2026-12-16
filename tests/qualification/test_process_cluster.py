@@ -50,13 +50,29 @@ def test_01a_create_modify_rename_delete_on_three_nodes(mesh):
     wait_for(lambda: all((n.root / "doc.txt").exists() for n in (b, c)), 30, what="création")
     (b.root / "doc.txt").write_text("v2 modifié sur b")
     wait_for(lambda: all((n.root / "doc.txt").read_text() == "v2 modifié sur b" for n in (a, c)), 30, what="modification")
-    time.sleep(2)  # limite connue : voir docs/qualification.md (opération dans la seconde qui suit une réception)
     (c.root / "doc.txt").rename(c.root / "renommé.txt")
     wait_for(lambda: all((n.root / "renommé.txt").exists() and not (n.root / "doc.txt").exists() for n in (a, b)), 30, what="renommage")
-    time.sleep(2)
     (a.root / "renommé.txt").unlink()
     wait_for(lambda: all(not (n.root / "renommé.txt").exists() for n in (b, c)), 30, what="suppression")
     assert (a.root / ".dfr").exists()  # corbeille/versions conservées localement
+
+
+@pytest.mark.parametrize("attempt", range(8))
+def test_01e_deletion_right_after_arrival_is_never_lost(tmp_path, attempt):
+    """Régression C7 : un fichier supprimé aussitôt après son arrivée (maillage tout juste appairé, donc en rattrapage initial)
+    ne doit jamais revenir. Avant correction : plus de la moitié des essais échouaient."""
+    m = Mesh(tmp_path)
+    try:
+        a, b, c = m
+        (a.root / "reste.txt").write_text("r" * 100)
+        (a.root / "f.txt").write_text("v1")
+        wait_for(lambda: (b.root / "f.txt").exists(), 15, 0.002, "arrivée sur b")
+        (b.root / "f.txt").unlink()  # suppression immédiate par l'utilisateur de b
+        wait_for(lambda: not any((n.root / "f.txt").exists() for n in (a, b, c)), 30, 0.5, "suppression propagée")
+        time.sleep(8)  # aucune résurrection tardive (renvoi tardif d'un pair)
+        assert not any((n.root / "f.txt").exists() for n in (a, b, c))
+    finally:
+        m.close()
 
 
 def test_01b_burst_of_1000_files_reaches_both_peers_within_60_seconds(mesh):

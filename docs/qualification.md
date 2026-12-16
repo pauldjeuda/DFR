@@ -36,7 +36,7 @@ conteneur) a servi. Les tests unitaires, eux, tournent déjà sur les 4 distribu
 | 13 | Parcours d'un utilisateur non technique (Playwright, 2 conteneurs) | — | — | **NON EXÉCUTÉ** : 2 conteneurs avec `.deb` installé impossibles ici. Les écrans sont couverts en C6 (e2e Playwright contre un démon de démonstration). |
 | 14 | Accès au dossier partagé : groupe `dfr` / hors groupe | — | — | **NON EXÉCUTÉ** : nécessite le `.deb` installé (création du groupe et des droits par `postinst`). |
 
-(*) `test_01a` : voir « limite connue » ci-dessous ; il laisse 2 s de répit entre l'arrivée d'un fichier et sa suppression.
+(*) `test_01a` n'a plus de pause artificielle depuis la correction de la suppression perdue (voir ci-dessous) ; `test_01e` (8 essais sur maillages neufs) couvre le cas exact.
 
 ## Trouvailles
 
@@ -50,11 +50,26 @@ conteneur) a servi. Les tests unitaires, eux, tournent déjà sur les 4 distribu
 3. **Disque plein côté récepteur** : l'émetteur ne voyait qu'une connexion coupée. Le récepteur répond maintenant
    `disk_full` / « espace disque insuffisant sur ce poste » ; les fichiers partiels restent dans `.dfr/tmp` (invisibles).
 
+4. **Suppression perdue (corrigé le 2026-12-16)** : un fichier supprimé par l'utilisateur aussitôt après son arrivée pouvait
+   réapparaître partout. Banc : maillage de 3 démons tout juste appairé, `reste.txt` déjà répliqué (sinon la racine vide
+   déclenche la protection C1, voulue), `f.txt` créé sur a, supprimé sur b dès qu'il apparaît. **Avant : 8 échecs sur 20.
+   Après : 0 échec sur 30** (mêmes conditions), et 8 essais sur 8 dans `test_01e`. Trois causes, trois correctifs :
+   * l'inventaire d'un pair annonçait des fichiers pas encore enregistrés par leur auteur (vecteur de versions vide) ; le
+     destinataire les récupérait, puis sa propre suppression était jugée « concurrente » d'une modification et perdait.
+     L'inventaire marque maintenant ces entrées `dirty` et la réconciliation les ignore pour cette passe ;
+   * un envoi arrivant pendant que la suppression locale n'était pas encore enregistrée recréait le fichier : le récepteur
+     le refuse (`busy`, l'émetteur réessaie) ;
+   * un envoi décidé avant une suppression mais arrivant après elle l'emportait : le récepteur compare maintenant l'envoi
+     au tombstone (vecteurs, sinon date) et refuse si la suppression le couvre.
+   Un quatrième défaut, trouvé en route, est corrigé aussi : un fichier **recréé** après sa suppression repartait avec un
+   compteur neuf et était re-supprimé par l'ancien tombstone ; il hérite maintenant du vecteur du tombstone.
+   Tests de non-régression : trois dans `tests/unit/test_net_cluster.py`, `test_01e` en processus réels.
+
 **Limites connues, NON corrigées :**
 
-* **Suppression dans la seconde qui suit l'arrivée d'un fichier** (≈ 3 essais sur 20 sans répit) : le fichier peut réapparaître
-  partout ; la suppression de l'utilisateur est perdue. Course entre la réception poussée et l'enregistrement d'état.
-  À corriger avant la production : c'est une perte silencieuse d'intention de l'utilisateur.
+* **Limite de mesure** : 0 échec sur 30 n'est pas une preuve d'absence (borne haute à 95 % ≈ 10 %) ; seule une campagne plus longue,
+  sur plusieurs machines, la réduirait. Un fichier **seul** dans le dossier partagé, supprimé, vide la racine : DFR le traite
+  comme un disque perdu (C1) et le restaure depuis les pairs — comportement voulu, mais surprenant pour l'utilisateur.
 * **Seuils mémoire et CPU non tenus à 10 000 fichiers** (voir `docs/performance.md`, correctifs proposés).
 * Pairs b↔c se retransmettent des fichiers déjà reçus de a (travail redondant).
 * L'état « disque plein » n'est pas encore présenté à l'utilisateur dans l'interface (hors périmètre).
