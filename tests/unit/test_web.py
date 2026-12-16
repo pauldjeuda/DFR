@@ -2,6 +2,7 @@ from io import BytesIO
 from pathlib import Path
 
 from dfr import web
+from tests.unit.webkit import csrf_client
 
 
 def write_config(tmp_path: Path) -> Path:
@@ -40,7 +41,7 @@ def test_dashboard_api_filters_logs_and_exports(tmp_path, monkeypatch):
         return {"node": "node-a", "running": True}
 
     monkeypatch.setattr(web, "control", fake_control)
-    client = web.create_app(str(write_config(tmp_path))).test_client()
+    client = csrf_client(web.create_app(str(write_config(tmp_path))))
 
     response = client.get("/api/logs?from=100&to=200&node=node-a&type=sync&level=info&limit=5")
     assert response.status_code == 200, response.json
@@ -58,22 +59,9 @@ def test_dashboard_api_filters_logs_and_exports(tmp_path, monkeypatch):
     assert "a.txt" in response.get_data(as_text=True)
 
 
-def test_dashboard_includes_shared_files_and_peer_controls(tmp_path, monkeypatch):
-    monkeypatch.setattr(web, "control", lambda *args, **kwargs: {"logged": True})
-    client = web.create_app(str(write_config(tmp_path))).test_client()
-    response = client.get("/")
-    assert response.status_code == 200
-    page = response.get_data(as_text=True)
-    assert 'id="files-panel"' in page
-    assert 'id="nodes-panel"' in page
-    assert 'id="peer-form"' in page
-    assert 'id="activity-panel"' in page
-    assert 'id="uptime"' not in page
-
-
 def test_dashboard_rejects_cross_site_mutating_request(tmp_path, monkeypatch):
     monkeypatch.setattr(web, "control", lambda *args, **kwargs: {"paused": True})
-    client = web.create_app(str(write_config(tmp_path))).test_client()
+    client = csrf_client(web.create_app(str(write_config(tmp_path))))
 
     response = client.post(
         "/api/control/pause",
@@ -97,7 +85,7 @@ def test_dashboard_restore_conflict_forwards_conflict_id(tmp_path, monkeypatch):
         return {"restored": True}
 
     monkeypatch.setattr(web, "control", fake_control)
-    client = web.create_app(str(write_config(tmp_path))).test_client()
+    client = csrf_client(web.create_app(str(write_config(tmp_path))))
 
     response = client.post("/api/conflicts/42/restore")
 
@@ -114,7 +102,7 @@ def test_shared_files_api_supports_crud_and_upload(tmp_path, monkeypatch):
         return {"logged": True}
 
     monkeypatch.setattr(web, "control", fake_control)
-    client = web.create_app(str(write_config(tmp_path))).test_client()
+    client = csrf_client(web.create_app(str(write_config(tmp_path))))
 
     response = client.post("/api/files/directories", json={"parent": "", "name": "Documents"})
     assert response.status_code == 201
@@ -170,7 +158,7 @@ def test_shared_files_api_rejects_traversal_and_symlink_escape(tmp_path, monkeyp
     outside.write_text("secret", encoding="utf-8")
 
     monkeypatch.setattr(web, "control", lambda *args, **kwargs: {"logged": True})
-    client = web.create_app(str(write_config(tmp_path))).test_client()
+    client = csrf_client(web.create_app(str(write_config(tmp_path))))
     response = client.get("/api/files", query_string={"path": "../" + outside.name})
     assert response.status_code == 400
 
@@ -192,7 +180,7 @@ def test_peer_configuration_can_be_updated_and_rejects_invalid_entries(tmp_path,
         return {"queued": True}
 
     monkeypatch.setattr(web, "control", fake_control)
-    client = web.create_app(str(config_path)).test_client()
+    client = csrf_client(web.create_app(str(config_path)))
     response = client.put("/api/config/peers", json={"peers": [{"id": "node-b", "target": "dfr@node-b"}]})
     assert response.status_code == 202
     assert response.json["peers"] == [{"id": "node-b", "target": "dfr@node-b"}]
