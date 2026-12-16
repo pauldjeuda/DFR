@@ -81,6 +81,28 @@ jobs:
       - name: Tests unitaires
         run: python3 -m pytest -q -p no:cacheprovider
 
+  interface:
+    name: Interface web (Playwright, axe-core, régression visuelle)
+    needs: quality
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v7
+
+      - name: Installer Python et les dépendances
+        run: |
+          python -m pip install -e ".[test]" pillow numpy
+
+      - name: Installer Playwright, axe-core et Chromium
+        run: |
+          mkdir -p "$RUNNER_TEMP/e2e" && cd "$RUNNER_TEMP/e2e"
+          npm init -y >/dev/null && npm install playwright axe-core
+          npx playwright install --with-deps chromium
+          echo "DFR_E2E_NODE_PATH=$RUNNER_TEMP/e2e/node_modules" >> "$GITHUB_ENV"
+
+      - name: Tests de bout en bout de l'interface
+        run: python -m pytest tests/e2e -v
+
   package:
     name: Construire et vérifier le paquet Debian 12
     needs: quality
