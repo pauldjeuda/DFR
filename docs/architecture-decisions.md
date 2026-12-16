@@ -1,10 +1,10 @@
 # Décisions d'architecture
 
-La version 1 du dossier de référence autorise un démon Python si l'équipe acte ce choix en phase 0. DFR retient Python 3.11 pour le démon afin d'implémenter et maintenir les règles de réplication, conflits, tombstones et contrôle local dans un code commun. Le noyau Linux, `rsync`, SSH, SQLite et systemd restent les mécanismes du système.
+La version 1 du dossier de référence autorise un démon Python si l'équipe acte ce choix en phase 0. DFR retient Python 3.10 (minimum) pour le démon afin d'implémenter et maintenir les règles de réplication, conflits, tombstones et contrôle local dans un code commun. Le noyau Linux, `rsync`, SSH, SQLite et systemd restent les mécanismes du système.
 
 | Sujet | Décision |
 |---|---|
-| Démon | Python 3.11+, surveillance inotify via libc, sans dépendance Python pour inotify |
+| Démon | Python 3.10+, surveillance inotify via libc, sans dépendance Python pour inotify |
 | Configuration | INI (`/etc/dfr/dfr.conf`) |
 | Transfert | rsync sur SSH ; aucune socket TCP propriétaire |
 | Index | SQLite en mode WAL |

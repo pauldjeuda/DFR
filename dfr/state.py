@@ -1,39 +1,140 @@
 """SQLite state, tombstones and operation log."""
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
 import sqlite3
+import threading
 import time
 from pathlib import Path
 from typing import Any
 
+# --- Migrations de schéma -------------------------------------------------
+# `PRAGMA user_version` porte la version du schéma. Toute évolution ajoute une
+# entrée à MIGRATIONS (jamais de modification d'une entrée existante) ; chaque
+# migration s'exécute dans une transaction et incrémente user_version.
+SCHEMA_V1 = """
+CREATE TABLE IF NOT EXISTS files(path TEXT PRIMARY KEY, size INTEGER NOT NULL,
+  mtime_ns INTEGER NOT NULL, sha256 TEXT NOT NULL, synced_sha256 TEXT,
+  origin TEXT NOT NULL DEFAULT '', updated REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS tombstones(path TEXT PRIMARY KEY, mtime_ns INTEGER NOT NULL,
+  node TEXT NOT NULL, created REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS operations(id INTEGER PRIMARY KEY, ts REAL NOT NULL,
+  level TEXT NOT NULL, node TEXT NOT NULL, event TEXT NOT NULL, path TEXT NOT NULL DEFAULT '',
+  peer TEXT NOT NULL DEFAULT '', result TEXT NOT NULL DEFAULT '', duration_ms INTEGER NOT NULL DEFAULT 0,
+  bytes INTEGER NOT NULL DEFAULT 0, detail TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS peers(id TEXT PRIMARY KEY, target TEXT NOT NULL,
+  online INTEGER NOT NULL DEFAULT 0, last_success REAL, last_error TEXT NOT NULL DEFAULT '',
+  clock_delta REAL NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS conflicts(id INTEGER PRIMARY KEY, ts REAL NOT NULL, path TEXT NOT NULL,
+  winner TEXT NOT NULL, loser TEXT NOT NULL, winner_mtime INTEGER NOT NULL,
+  loser_mtime INTEGER NOT NULL, saved_path TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+"""
+
+# Index 0 = passage de la version 0 (base vide ou base v0.1.0, qui n'avait pas
+# de user_version) à la version 1. Les instructions sont idempotentes (IF NOT
+# EXISTS) : une base v0.1.0 existante est donc adoptée sans perte.
+MIGRATIONS: list[str] = [SCHEMA_V1]
+SCHEMA_VERSION = len(MIGRATIONS)
+
+
+class _Rows:
+    """Résultat entièrement matérialisé : utilisable hors du verrou."""
+
+    def __init__(self, rows, rowcount=-1, lastrowid=None):
+        self._rows, self._pos = rows, 0
+        self.rowcount, self.lastrowid = rowcount, lastrowid
+
+    def fetchone(self):
+        if self._pos >= len(self._rows):
+            return None
+        row = self._rows[self._pos]
+        self._pos += 1
+        return row
+
+    def fetchall(self):
+        rows, self._pos = self._rows[self._pos:], len(self._rows)
+        return rows
+
+    def __iter__(self):
+        return iter(self.fetchall())
+
+
+class LockedConnection:
+    """Connexion SQLite partagée, sérialisée par un RLock.
+
+    Chaque `execute` lit ses lignes avant de relâcher le verrou : aucun curseur
+    ne reste ouvert entre deux threads. `transaction()` regroupe plusieurs
+    instructions de façon atomique et exclusive.
+    """
+
+    def __init__(self, raw: sqlite3.Connection):
+        self._raw = raw
+        self.lock = threading.RLock()
+
+    def execute(self, sql, params=()):
+        with self.lock:
+            cursor = self._raw.execute(sql, params)
+            rows = cursor.fetchall() if cursor.description else []
+            return _Rows(rows, cursor.rowcount, cursor.lastrowid)
+
+    def executescript(self, script):
+        with self.lock:
+            self._raw.executescript(script)
+
+    def commit(self):
+        with self.lock:
+            self._raw.commit()
+
+    def close(self):
+        with self.lock:
+            self._raw.close()
+
+    @contextlib.contextmanager
+    def transaction(self):
+        with self.lock:
+            try:
+                yield self
+            except BaseException:
+                self._raw.rollback()
+                raise
+            else:
+                self._raw.commit()
+
 
 class State:
     def __init__(self, filename: Path):
+        filename = Path(filename)
         filename.parent.mkdir(parents=True, exist_ok=True)
-        self.db = sqlite3.connect(filename, check_same_thread=False)
-        self.db.row_factory = sqlite3.Row
+        raw = sqlite3.connect(filename, check_same_thread=False, timeout=30)
+        raw.row_factory = sqlite3.Row
+        self.db = LockedConnection(raw)
         self.db.execute("PRAGMA journal_mode=WAL")
-        self.db.executescript("""
-        CREATE TABLE IF NOT EXISTS files(path TEXT PRIMARY KEY, size INTEGER NOT NULL,
-          mtime_ns INTEGER NOT NULL, sha256 TEXT NOT NULL, synced_sha256 TEXT,
-          origin TEXT NOT NULL DEFAULT '', updated REAL NOT NULL);
-        CREATE TABLE IF NOT EXISTS tombstones(path TEXT PRIMARY KEY, mtime_ns INTEGER NOT NULL,
-          node TEXT NOT NULL, created REAL NOT NULL);
-        CREATE TABLE IF NOT EXISTS operations(id INTEGER PRIMARY KEY, ts REAL NOT NULL,
-          level TEXT NOT NULL, node TEXT NOT NULL, event TEXT NOT NULL, path TEXT NOT NULL DEFAULT '',
-          peer TEXT NOT NULL DEFAULT '', result TEXT NOT NULL DEFAULT '', duration_ms INTEGER NOT NULL DEFAULT 0,
-          bytes INTEGER NOT NULL DEFAULT 0, detail TEXT NOT NULL DEFAULT '');
-        CREATE TABLE IF NOT EXISTS peers(id TEXT PRIMARY KEY, target TEXT NOT NULL,
-          online INTEGER NOT NULL DEFAULT 0, last_success REAL, last_error TEXT NOT NULL DEFAULT '',
-          clock_delta REAL NOT NULL DEFAULT 0);
-        CREATE TABLE IF NOT EXISTS conflicts(id INTEGER PRIMARY KEY, ts REAL NOT NULL, path TEXT NOT NULL,
-          winner TEXT NOT NULL, loser TEXT NOT NULL, winner_mtime INTEGER NOT NULL,
-          loser_mtime INTEGER NOT NULL, saved_path TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
-        """)
-        self.db.commit()
+        self.migrate()
+
+    def schema_version(self) -> int:
+        return int(self.db.execute("PRAGMA user_version").fetchone()[0])
+
+    def migrate(self):
+        current = self.schema_version()
+        if current > SCHEMA_VERSION:
+            raise RuntimeError(
+                f"la base d'état est plus récente (v{current}) que ce logiciel (v{SCHEMA_VERSION}) : "
+                "mettez DFR à jour sur cet ordinateur")
+        with self.db.lock:
+            for version in range(current, SCHEMA_VERSION):
+                raw = self.db._raw
+                try:
+                    raw.execute("BEGIN IMMEDIATE")
+                    for statement in _split_script(MIGRATIONS[version]):
+                        raw.execute(statement)
+                    raw.execute(f"PRAGMA user_version={version + 1}")
+                    raw.commit()
+                except BaseException:
+                    raw.rollback()
+                    raise
 
     @staticmethod
     def digest(path: Path, full_limit: int = 0) -> str:
@@ -59,23 +160,23 @@ class State:
         return self.db.execute("SELECT * FROM files WHERE path=?", (rel,)).fetchone()
 
     def record_file(self, rel: str, size: int, mtime_ns: int, digest: str, *, synced: bool = True, origin: str = ""):
-        self.db.execute("""INSERT INTO files(path,size,mtime_ns,sha256,synced_sha256,origin,updated)
-          VALUES(?,?,?,?,?,?,?) ON CONFLICT(path) DO UPDATE SET size=excluded.size,
-          mtime_ns=excluded.mtime_ns,sha256=excluded.sha256,
-          synced_sha256=CASE WHEN ? THEN excluded.sha256 ELSE files.synced_sha256 END,
-          origin=excluded.origin,updated=excluded.updated""",
-          (rel, size, mtime_ns, digest, digest if synced else None, origin, time.time(), int(synced)))
-        self.db.execute("DELETE FROM tombstones WHERE path=?", (rel,))
-        self.db.commit()
+        with self.db.transaction():
+            self.db.execute("""INSERT INTO files(path,size,mtime_ns,sha256,synced_sha256,origin,updated)
+              VALUES(?,?,?,?,?,?,?) ON CONFLICT(path) DO UPDATE SET size=excluded.size,
+              mtime_ns=excluded.mtime_ns,sha256=excluded.sha256,
+              synced_sha256=CASE WHEN ? THEN excluded.sha256 ELSE files.synced_sha256 END,
+              origin=excluded.origin,updated=excluded.updated""",
+              (rel, size, mtime_ns, digest, digest if synced else None, origin, time.time(), int(synced)))
+            self.db.execute("DELETE FROM tombstones WHERE path=?", (rel,))
 
     def add_tombstone(self, rel: str, mtime_ns: int, node: str):
-        self.db.execute("""INSERT INTO tombstones(path,mtime_ns,node,created) VALUES(?,?,?,?)
-          ON CONFLICT(path) DO UPDATE SET mtime_ns=excluded.mtime_ns,node=excluded.node,created=excluded.created
-          WHERE excluded.mtime_ns>tombstones.mtime_ns
-             OR (excluded.mtime_ns=tombstones.mtime_ns AND excluded.node<tombstones.node)""",
-          (rel, mtime_ns, node, time.time()))
-        self.db.execute("DELETE FROM files WHERE path=?", (rel,))
-        self.db.commit()
+        with self.db.transaction():
+            self.db.execute("""INSERT INTO tombstones(path,mtime_ns,node,created) VALUES(?,?,?,?)
+              ON CONFLICT(path) DO UPDATE SET mtime_ns=excluded.mtime_ns,node=excluded.node,created=excluded.created
+              WHERE excluded.mtime_ns>tombstones.mtime_ns
+                 OR (excluded.mtime_ns=tombstones.mtime_ns AND excluded.node<tombstones.node)""",
+              (rel, mtime_ns, node, time.time()))
+            self.db.execute("DELETE FROM files WHERE path=?", (rel,))
 
     def log(self, node: str, level: str, event: str, path: str = "", peer: str = "", result: str = "", duration_ms: int = 0, size: int = 0, detail: str = ""):
         self.db.execute("INSERT INTO operations(ts,level,node,event,path,peer,result,duration_ms,bytes,detail) VALUES(?,?,?,?,?,?,?,?,?,?)",
@@ -102,3 +203,8 @@ class State:
 
     def __exit__(self, exc_type, exc, traceback):
         self.close()
+
+
+def _split_script(script: str) -> list[str]:
+    """Découpe un script SQL simple (sans trigger) en instructions."""
+    return [part.strip() for part in script.split(";") if part.strip()]

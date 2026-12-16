@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="DFR">
+<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#93B8A5"/><stop offset="1" stop-color="#7BA48F"/></linearGradient></defs>
+<rect width="256" height="256" rx="58" fill="url(#g)"/>
+<circle cx="128" cy="128" r="84" fill="#EFEFED"/>
+<g fill="none" stroke="#14201A" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" transform="translate(76 76) scale(4.33)"><path d="M20 11a8 8 0 0 0-14-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14 4l2-2M20 20v-5h-5"/></g>
+</svg>

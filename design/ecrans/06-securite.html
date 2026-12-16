@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sécurité des données</title>
+<link rel="stylesheet" href="../fonts/fonts.css">
+<link rel="stylesheet" href="../dfr.css">
+</head>
+<body>
+<div style="min-height:900px;box-sizing:border-box;display:flex;flex-wrap:wrap;align-items:stretch;background:radial-gradient(120% 90% at 15% 0%,#F3F3F1 0%,#E4E5E2 65%);font-family:'Manrope',system-ui,sans-serif;color:#14201A">
+<nav aria-label="Navigation principale" style="flex:0 0 auto;width:96px;box-sizing:border-box;padding:24px 14px;display:flex;flex-direction:column;align-items:center;gap:18px">
+<div aria-hidden="true" style="width:46px;height:46px;border-radius:50%;background:#fff;display:flex;align-items:center;justify-content:center;color:#14201A"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14 4l2-2M20 20v-5h-5"/></svg></div>
+<div style="display:flex;flex-direction:column;gap:6px;padding:6px;background:rgba(255,255,255,.5);border-radius:26px">
+<a class="nv" href="01-accueil.html" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;width:68px;height:60px;border-radius:20px;text-decoration:none;font-size:11px;font-weight:600;color:#2C3A33"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Accueil</a>
+<a class="nv" href="02-appareils.html" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;width:68px;height:60px;border-radius:20px;text-decoration:none;font-size:11px;font-weight:600;color:#2C3A33"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M2 20h20"/></svg>Appareils</a>
+<a class="nv" href="03-fichiers.html" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;width:68px;height:60px;border-radius:20px;text-decoration:none;font-size:11px;font-weight:600;color:#2C3A33"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Fichiers</a>
+<a class="nv" href="04-activite.html" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;width:68px;height:60px;border-radius:20px;text-decoration:none;font-size:11px;font-weight:600;color:#2C3A33"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>Activité</a>
+<a class="nv" href="05-conflits.html" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;width:68px;height:60px;border-radius:20px;text-decoration:none;font-size:11px;font-weight:600;color:#2C3A33"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M4 16V6a2 2 0 0 1 2-2h10"/></svg>Conflits</a>
+<a href="06-securite.html" aria-current="page" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;width:68px;height:60px;border-radius:20px;text-decoration:none;font-size:11px;font-weight:600;background:#131513;color:#fff"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 4.5 3.2 7.8 8 9 4.8-1.2 8-4.5 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg>Sécurité</a>
+</div>
+<div style="margin-top:auto;display:flex;flex-direction:column;align-items:center;gap:12px">
+<a href="13-parametres.html" aria-label="Paramètres" style="width:46px;height:46px;border-radius:50%;text-decoration:none;background:rgba(255,255,255,.7);color:#14201A;display:flex;align-items:center;justify-content:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h8M16 6h4M4 12h2M10 12h10M4 18h10M18 18h2"/><circle cx="14" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="16" cy="18" r="2"/></svg></a>
+<a href="12-profil.html" aria-label="Mon profil" style="width:46px;height:46px;border-radius:50%;background:#14201A;color:#fff;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700;text-decoration:none;">MN</a>
+</div></nav>
+<main style="flex:999 1 560px;min-width:0;box-sizing:border-box;padding:28px 36px 32px 8px;display:flex;flex-direction:column;gap:20px">
+<header style="display:flex;flex-direction:column;gap:4px">
+<h1 style="margin:0;font-size:28px;font-weight:600;letter-spacing:-.01em">Sécurité des données</h1>
+<span style="font-size:14px;color:#4F5A54">Ce qui protège vos fichiers contre les suppressions et les pertes.</span>
+</header>
+
+<section aria-label="Alerte" style="display:flex;flex-wrap:wrap;align-items:center;gap:18px;padding:20px 24px;border-radius:26px;background:#F6E7CF;border:1px solid rgba(255,255,255,.7)">
+<span aria-hidden="true" style="width:52px;height:52px;border-radius:50%;background:#fff;color:#8A4B06;display:flex;align-items:center;justify-content:center;flex:0 0 auto"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17.5v.5"/></svg></span>
+<div style="flex:1 1 360px;display:flex;flex-direction:column;gap:4px"><h2 style="margin:0;font-size:18px;font-weight:700;color:#3F2503">214 suppressions en attente de confirmation</h2><p style="margin:0;font-size:14px;line-height:1.5;color:#4A3416">Bureau-DGI-02 demande de supprimer 214 fichiers (31 % du dossier). Par sécurité, rien n’a été supprimé ici.</p></div>
+<a href="08-suppression.html" style="display:inline-flex;align-items:center;height:48px;padding:0 24px;border-radius:24px;background:#131513;color:#fff;text-decoration:none;font-size:14px;font-weight:600">Examiner et décider</a>
+</section>
+
+<section aria-label="Indicateurs" style="display:flex;flex-wrap:wrap;gap:16px">
+<div style="flex:1 1 220px;min-width:200px;box-sizing:border-box;background:#EFEFED;border:1px solid rgba(255,255,255,.75);border-radius:22px;padding:16px 18px;display:flex;flex-direction:column;gap:10px;box-shadow:0 8px 24px rgba(30,40,35,.05)">
+<span style="font-size:13px;font-weight:500;color:#4F5A54">Dossier partagé</span>
+<span style="display:inline-flex;align-items:center;gap:8px;font-size:20px;font-weight:700;color:#1F6B47"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>Disponible</span>
+<span style="font-size:12px;line-height:1.5;color:#4F5A54">12 480 fichiers détectés dans /srv/dfr/data</span>
+</div>
+<div style="flex:1 1 220px;min-width:200px;box-sizing:border-box;background:#EFEFED;border:1px solid rgba(255,255,255,.75);border-radius:22px;padding:16px 18px;display:flex;flex-direction:column;gap:10px;box-shadow:0 8px 24px rgba(30,40,35,.05)">
+<span style="font-size:13px;font-weight:500;color:#4F5A54">Appareils absents</span>
+<span style="font-family:'DotGothic16',monospace;font-size:32px;line-height:1">1</span>
+<span style="font-size:12px;line-height:1.5;color:#4F5A54">Portable-Direction · 9 jours sur 30 avant mise « à revoir »</span>
+</div>
+<div style="flex:1 1 220px;min-width:200px;box-sizing:border-box;background:#EFEFED;border:1px solid rgba(255,255,255,.75);border-radius:22px;padding:16px 18px;display:flex;flex-direction:column;gap:10px;box-shadow:0 8px 24px rgba(30,40,35,.05)">
+<span style="font-size:13px;font-weight:500;color:#4F5A54">Seuil de suppression massive</span>
+<span style="font-family:'DotGothic16',monospace;font-size:32px;line-height:1">30<span style="font-size:18px;color:#4F5A54"> %</span></span>
+<span style="font-size:12px;line-height:1.5;color:#4F5A54">ou 100 fichiers : au-delà, les suppressions sont suspendues</span>
+</div>
+<div style="flex:1 1 220px;min-width:200px;box-sizing:border-box;background:#EFEFED;border:1px solid rgba(255,255,255,.75);border-radius:22px;padding:16px 18px;display:flex;flex-direction:column;gap:10px;box-shadow:0 8px 24px rgba(30,40,35,.05)">
+<span style="font-size:13px;font-weight:500;color:#4F5A54">Corbeille</span>
+<span style="font-family:'DotGothic16',monospace;font-size:32px;line-height:1">1 238<span style="font-size:18px;color:#4F5A54"> éléments</span></span>
+<span style="font-size:12px;line-height:1.5;color:#4F5A54">4,2 Go · conservés 7 jours</span>
+</div>
+</section>
+
+<section style="display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start;flex:1">
+<div style="flex:1 1 520px;min-width:0;box-sizing:border-box;background:#EFEFED;border:1px solid rgba(255,255,255,.85);border-radius:26px;padding:16px 8px 8px;box-shadow:0 8px 24px rgba(30,40,35,.05);overflow-x:auto">
+<h2 style="margin:0 0 8px 16px;font-size:17px;font-weight:700">Corbeille · supprimés récemment</h2>
+<table class="t" style="min-width:560px">
+<thead>
+<tr>
+<th scope="col" style="width:38%;text-align:left;padding:12px 16px;font-size:12px;font-weight:700;color:#4F5A54;border-bottom:1px solid #D9DAD6">Nom</th>
+<th scope="col" style="width:24%;text-align:left;padding:12px 16px;font-size:12px;font-weight:700;color:#4F5A54;border-bottom:1px solid #D9DAD6">Supprimé depuis</th>
+<th scope="col" style="width:20%;text-align:left;padding:12px 16px;font-size:12px;font-weight:700;color:#4F5A54;border-bottom:1px solid #D9DAD6">Supprimé le</th>
+<th scope="col" style="width:18%;text-align:right;padding:12px 16px;font-size:12px;font-weight:700;color:#4F5A54;border-bottom:1px solid #D9DAD6">Action</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<th scope="row" style="text-align:left;padding:8px 16px;border-bottom:1px solid #E0E1DD;font-size:14px;font-weight:600">Devis-imprimante.pdf</th>
+<td style="padding:8px 16px;border-bottom:1px solid #E0E1DD;font-size:13px;color:#4F5A54">Bureau-DGI-01</td>
+<td style="padding:8px 16px;border-bottom:1px solid #E0E1DD;font-size:13px;color:#4F5A54">Aujourd’hui, 10:12</td>
+<td style="padding:8px 16px;border-bottom:1px solid #E0E1DD;text-align:right"><button style="height:44px;padding:0 16px;border-radius:22px;border:1px solid #14201A;background:transparent;color:#14201A;font-size:13px;font-weight:600;cursor:pointer">Restaurer</button></td>
+</tr>
+<tr>
+<th scope="row" style="text-align:left;padding:8px 16px;border-bottom:1px solid #E0E1DD;font-size:14px;font-weight:600">Photos-chantier (dossier)</th>
+<td style="padding:8px 16px;border-bottom:1px solid #E0E1DD;font-size:13px;color:#4F5A54">Bureau-DGI-02</td>
+<td style="padding:8px 16px;border-bottom:1px solid #E0E1DD;font-size:13px;color:#4F5A54">Hier, 16:48</td>
+<td style="padding:8px 16px;border-bottom:1px solid #E0E1DD;text-align:right"><button style="height:44px;padding:0 16px;border-radius:22px;border:1px solid #14201A;background:transparent;color:#14201A;font-size:13px;font-weight:600;cursor:pointer">Restaurer</button></td>
+</tr>
+<tr>
+<th scope="row" style="text-align:left;padding:8px 16px;border-bottom:1px solid #E0E1DD;font-size:14px;font-weight:600">brouillon-lettre.docx</th>
+<td style="padding:8px 16px;border-bottom:1px solid #E0E1DD;font-size:13px;color:#4F5A54">Bureau-DGI-01</td>
+<td style="padding:8px 16px;border-bottom:1px solid #E0E1DD;font-size:13px;color:#4F5A54">13 déc. 2026</td>
+<td style="padding:8px 16px;border-bottom:1px solid #E0E1DD;text-align:right"><button style="height:44px;padding:0 16px;border-radius:22px;border:1px solid #14201A;background:transparent;color:#14201A;font-size:13px;font-weight:600;cursor:pointer">Restaurer</button></td>
+</tr>
+<tr>
+<th scope="row" style="text-align:left;padding:8px 16px;border-bottom:1px solid #E0E1DD;font-size:14px;font-weight:600">Releve-2025-11.xlsx</th>
+<td style="padding:8px 16px;border-bottom:1px solid #E0E1DD;font-size:13px;color:#4F5A54">Bureau-DGI-02</td>
+<td style="padding:8px 16px;border-bottom:1px solid #E0E1DD;font-size:13px;color:#4F5A54">11 déc. 2026</td>
+<td style="padding:8px 16px;border-bottom:1px solid #E0E1DD;text-align:right"><button style="height:44px;padding:0 16px;border-radius:22px;border:1px solid #14201A;background:transparent;color:#14201A;font-size:13px;font-weight:600;cursor:pointer">Restaurer</button></td>
+</tr>
+</tbody>
+</table>
+</div>
+
+<aside style="flex:0 1 380px;min-width:280px;box-sizing:border-box;border-radius:30px;padding:22px;background:linear-gradient(165deg,#93B8A5 0%,#7BA48F 100%);color:#0F2218;display:flex;flex-direction:column;gap:12px;box-shadow:0 14px 34px rgba(60,100,80,.22)">
+<h2 style="margin:0;font-size:17px;font-weight:700">Vos protections</h2>
+<div style="display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:18px;background:rgba(255,255,255,.55);font-size:14px;font-weight:600"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#10241B" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>Connexions chiffrées entre appareils</div>
+<div style="display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:18px;background:rgba(255,255,255,.55);font-size:14px;font-weight:600"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#10241B" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>Appareils vérifiés par code</div>
+<div style="display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:18px;background:rgba(255,255,255,.55);font-size:14px;font-weight:600"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#10241B" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>Versions écrasées conservées 7 jours</div>
+<div style="display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:18px;background:rgba(255,255,255,.55);font-size:14px;font-weight:600"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#10241B" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>Suspension des suppressions massives</div>
+<div style="display:flex;flex-direction:column;gap:8px;padding:16px;border-radius:20px;background:#fff;margin-top:4px">
+<strong style="font-size:14px">Réplication ne veut pas dire sauvegarde</strong>
+<p style="margin:0;font-size:13px;line-height:1.5;color:#3B4A42">Une erreur copiée sur tous les appareils reste une erreur. Gardez aussi une sauvegarde indépendante de ce dossier.</p>
+</div>
+</aside>
+</section>
+</main>
+</div>
+</body>
+</html>
