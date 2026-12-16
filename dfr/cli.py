@@ -26,7 +26,8 @@ def local_control(config: Config, command: str, args=None):
     return response["result"]
 
 
-def safe_path(config, rel, allow_internal=False):
+def safe_path(config, rel, allow_internal=False, allow_root=False):
+    if allow_root and rel == ".": return config.root.resolve()
     p = Path(rel)
     if not rel or p.is_absolute() or ".." in p.parts or "\x00" in rel: raise ValueError("chemin invalide")
     if not allow_internal and ".dfr" in p.parts: raise ValueError("chemin réservé au service DFR")
@@ -91,8 +92,10 @@ def apply_delete(config, state, rel, mtime_ns, node, *, gated=True, vv=None):
     return {"deleted": True}
 
 
-def remote(config, operation, values):
-    state = State(config.state_db)
+def remote(config, operation, values, state=None):
+    """Opération distante. `state` : connexion déjà ouverte par l'appelant (lots de fichiers) ; sinon une est ouverte."""
+    own_state = state is None
+    if own_state: state = State(config.state_db)
     try:
         status = safety.check_root(config, state, adopt=False)
         if not status.ok:
@@ -130,7 +133,7 @@ def remote(config, operation, values):
             return {"node": config.node_id, "server_time_ns": time.time_ns(),
                     "files": rows, "tombstones": [{**dict(r), "vv": versions.parse(r["vv"])} for r in tombs]}
         if operation == "stat":
-            rel = values[0]; p = safe_path(config, rel)
+            rel = values[0]; p = safe_path(config, rel, allow_root=True)
             if not p.exists() and not p.is_symlink():
                 tomb = state.tombstone(rel)
                 return {"exists": False, "tombstone": _tomb_json(tomb),
@@ -221,7 +224,8 @@ def remote(config, operation, values):
             temp.replace(destination); os.utime(destination, None, follow_symlinks=not destination.is_symlink())
             return {"restored": True}
         raise ValueError("opération distante refusée")
-    finally: state.close()
+    finally:
+        if own_state: state.close()
 
 
 def main(argv=None):
@@ -251,6 +255,16 @@ def main(argv=None):
             ap=argparse.ArgumentParser(prog="dfr-ctl logs", add_help=False); ap.add_argument("--limit",type=int,default=200); ap.add_argument("--offset",type=int,default=0)
             ap.add_argument("--node"); ap.add_argument("--type"); ap.add_argument("--level"); ap.add_argument("--from",dest="from_"); ap.add_argument("--to")
             f=ap.parse_args(opts.args); result=local_control(config,"logs",{"limit":f.limit,"offset":f.offset,"node":f.node,"type":f.type,"level":f.level,"from":f.from_,"to":f.to})
+        elif cmd == "identity":
+            from .net import certs
+            fp = certs.ensure(config.node_id, config.tls_cert, config.tls_key)
+            result = {"node": config.node_id, "fingerprint": fp, "certificate": str(config.tls_cert)}
+        elif cmd == "trust":
+            from .net.trust import TrustStore
+            if len(opts.args) != 2: raise ValueError("usage : dfr-ctl trust ID_PAIR FICHIER_CERTIFICAT.pem")
+            if opts.args[0] not in config.peers: raise ValueError(f"pair inconnu : {opts.args[0]}")
+            fp = TrustStore(config.tls_peers_dir).add(opts.args[0], Path(opts.args[1]).read_text(encoding="ascii"))
+            result = {"peer": opts.args[0], "fingerprint": fp}
         elif cmd in ("pause", "resume", "resync", "reload"): result = local_control(config, cmd)
         elif cmd == "restore":
             if len(opts.args) != 1: raise ValueError("usage : dfr-ctl restore ID_CONFLIT")

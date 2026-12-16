@@ -1,4 +1,4 @@
-"""Banc de simulation multi-nœuds en processus (sans SSH, sans rsync, sans Docker).
+"""Banc de simulation multi-nœuds en processus (sans réseau, sans Docker).
 
 Chaque nœud a sa racine, sa base d'état et son démon réel (`DFRDaemon`). Le
 transport est remplacé par `SimTransport` : les opérations distantes appellent
@@ -15,22 +15,39 @@ from dfr import safety, versions
 from dfr.cli import remote
 from dfr.config import Config
 from dfr.daemon import DFRDaemon
+from dfr.net import certs
+from dfr.net.server import NetServer
+from dfr.net.trust import TrustStore
 from dfr.state import State
+from dfr.transport import Transport
+
+from .netkit import free_port
 
 
 class Cluster:
-    def __init__(self, tmp_path: Path, names=("node-a", "node-b"), **config_overrides):
+    def __init__(self, tmp_path: Path, names=("node-a", "node-b"), net=False, **config_overrides):
+        """`net=True` : vrais serveurs TLS 1.3 sur boucle locale et vrai transport (fichiers, delta, reprise)."""
         self.nodes: dict[str, Node] = {}
+        self.net = net
+        self.ports = {n: free_port() for n in names} if net else {}
         for name in names:
             self.nodes[name] = Node(self, tmp_path, name, [n for n in names if n != name], config_overrides)
         for node in self.nodes.values():
             node.start()
+        if net:
+            for a in self.nodes.values():
+                for b in self.nodes.values():
+                    if a is not b:
+                        TrustStore(a.config.tls_peers_dir).add(b.name, b.config.tls_cert.read_text())
 
     def __getitem__(self, name) -> Node:
         return self.nodes[name]
 
     def close(self):
         for node in self.nodes.values():
+            if self.net:
+                node.daemon.transport.close()
+                node.server.stop()
             node.daemon.state.close()
 
 
@@ -45,21 +62,21 @@ class SimTransport:
             raise RuntimeError(f"{peer_id} injoignable")
         return self.node.cluster[peer_id]
 
-    def ssh(self, peer_id, command, timeout=30):
+    def call(self, peer_id, command, timeout=30):
         return remote(self._peer(peer_id).config, command[0], command[1:])
 
-    def stat(self, peer_id, rel): return self.ssh(peer_id, ["stat", rel])
-    def list(self, peer_id): return self.ssh(peer_id, ["list"])
-    def mkdir(self, peer_id, rel): return self.ssh(peer_id, ["mkdir", rel])
-    def rename(self, peer_id, old, new): return self.ssh(peer_id, ["apply-rename", old, new, self.node.name])
+    def stat(self, peer_id, rel): return self.call(peer_id, ["stat", rel])
+    def list(self, peer_id): return self.call(peer_id, ["list"])
+    def mkdir(self, peer_id, rel): return self.call(peer_id, ["mkdir", rel])
+    def rename(self, peer_id, old, new): return self.call(peer_id, ["apply-rename", old, new, self.node.name])
 
     def delete(self, peer_id, rel, mtime_ns, origin_node=None, confirmed=False, vv=None):
         args = ["apply-delete", rel, str(mtime_ns), origin_node or self.node.name, "1" if confirmed else "0"]
         if vv: args.append(versions.dump(vv))
-        return self.ssh(peer_id, args)
+        return self.call(peer_id, args)
 
     def peer_status(self, peer_id):
-        return self.ssh(peer_id, ["stat", "."])
+        return self.call(peer_id, ["stat", "."])
 
     def push_batch(self, peer_id, items):
         peer = self._peer(peer_id)
@@ -85,10 +102,15 @@ class Node:
         base = tmp_path / name
         root = base / "data"
         root.mkdir(parents=True)
+        tls = {}
+        if cluster.net:
+            tls = dict(tls_listen="127.0.0.1", tls_port=cluster.ports[name], tls_cert=base / "tls" / "node.crt",
+                       tls_key=base / "tls" / "node.key", tls_peers_dir=base / "tls" / "peers")
         self.config = Config(
-            node_id=name, root=root, peers={p: f"dfr@{p}" for p in peers},
+            node_id=name, root=root,
+            peers={p: (f"127.0.0.1:{cluster.ports[p]}" if cluster.net else f"dfr@{p}") for p in peers},
             state_db=base / "state.db", log_file=base / "dfr.log", socket=base / "dfr.sock",
-            trash_dir=root / ".dfr" / "trash", conflicts_dir=root / ".dfr" / "conflicts", **overrides)
+            trash_dir=root / ".dfr" / "trash", conflicts_dir=root / ".dfr" / "conflicts", **tls, **overrides)
         self.events: list[tuple] = []
 
     def start(self):
@@ -96,7 +118,7 @@ class Node:
         d.config = self.config
         d.config_path = ""
         d.state = State(self.config.state_db)
-        d.transport = SimTransport(self)
+        d.transport = None if self.cluster.net else SimTransport(self)
         d.queued_pushes, d.confirmed_peers, d.pending, d.retries = {}, {}, {}, {}
         d.move_from = {}
         d.initial_reconcile = False
@@ -112,7 +134,13 @@ class Node:
             d.state.db.execute("INSERT OR IGNORE INTO peers(id,target) VALUES(?,?)", (peer_id, target))
         d.state.db.commit()
         d.root_status = safety.check_root(self.config, d.state)
-        d._fetch = self._fetch
+        if self.cluster.net:
+            certs.ensure(self.name, self.config.tls_cert, self.config.tls_key)
+            d.transport = Transport(self.config, d.state, d.log)
+            self.server = NetServer(self.config)
+            self.server.start()
+        else:
+            d._fetch = self._fetch
         self.daemon = d
 
     # --- accès disque -------------------------------------------------------

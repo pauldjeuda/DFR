@@ -458,8 +458,6 @@ id = n1
 root = {tmp_path}/r
 [sync]
 [peers]
-[ssh]
-key = /k
 [logging]
 [web]
 """

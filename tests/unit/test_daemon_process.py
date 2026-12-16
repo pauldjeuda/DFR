@@ -11,6 +11,13 @@ from dfr.config import Config
 from dfr.state import State
 
 
+def free_port():
+    import socket
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
 def wait_for(condition, timeout=15.0, step=0.1):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -33,8 +40,11 @@ state_db = {tmp_path}/state.db
 debounce_ms = 100
 reconcile_interval_s = 3600
 [peers]
-[ssh]
-key = {tmp_path}/key
+[tls]
+port = {free_port()}
+cert = {tmp_path}/tls/node.crt
+key = {tmp_path}/tls/node.key
+peers_dir = {tmp_path}/tls/peers
 [logging]
 file = {tmp_path}/dfr.log
 [web]

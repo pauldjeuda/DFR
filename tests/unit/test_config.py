@@ -15,9 +15,7 @@ state_db = {tmp_path / 'state.db'}
 debounce_ms = 1000
 reconcile_interval_s = 300
 [peers]
-{peers}[ssh]
-key = {tmp_path / 'key'}
-[logging]
+{peers}[logging]
 level = info
 file = {tmp_path / 'dfr.log'}
 [web]

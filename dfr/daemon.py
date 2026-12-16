@@ -17,6 +17,7 @@ from pathlib import Path
 
 from . import clock, safety, versions
 from .config import Config
+from .net.server import NetServer
 from .state import State
 from .transport import Transport
 from .watcher import Watcher
@@ -164,7 +165,7 @@ class DFRDaemon:
             saved_path = row["saved_path"]
             if saved_path.startswith("remote:"):
                 _, peer_id, archived_rel = saved_path.split(":", 2)
-                self.transport.ssh(peer_id, ["restore-conflict", row["path"], archived_rel])
+                self.transport.call(peer_id, ["restore-conflict", row["path"], archived_rel])
             else:
                 archived = self.safe_path(saved_path, allow_internal=True)
                 dest = self.safe_path(row["path"])
@@ -215,7 +216,7 @@ class DFRDaemon:
 
     def reload_config(self):
         updated = Config.load(self.config_path)
-        restart_only = ("node_id", "root", "state_db", "socket", "bind")
+        restart_only = ("node_id", "root", "state_db", "socket", "bind", "tls_listen", "tls_port", "tls_cert", "tls_key", "tls_peers_dir")
         changed = [name for name in restart_only if getattr(updated, name) != getattr(self.config, name)]
         if changed:
             raise ValueError(f"modification de {', '.join(changed)} nécessite un redémarrage")
@@ -227,7 +228,9 @@ class DFRDaemon:
             handler.close()
         self.config = updated
         self.logger = make_logger(updated)
+        self.transport.close()
         self.transport = Transport(updated, self.state, self.log)
+        if getattr(self, "net", None): self.net.config = updated
         self.watcher = Watcher(updated.root, updated.excludes)
         self.confirmed_peers.clear()
         self.reconcile_requested = True
@@ -372,7 +375,7 @@ class DFRDaemon:
                         merged = versions.merge(local_vv, remote_vv)  # même contenu : on s'accorde sur l'histoire commune
                         if merged != local_vv: self.state.set_vv(rel, merged)
                         if merged != remote_vv:
-                            self.transport.ssh(peer_id, ["record", rel, digest, str(remote_mtime),
+                            self.transport.call(peer_id, ["record", rel, digest, str(remote_mtime),
                                                          str(remote.get("size", stat.st_size)), versions.dump(merged)])
                 if not remote_hash and not remote_tomb and self._withhold_unknown(peer_id, rel, source):
                     continue
@@ -390,7 +393,7 @@ class DFRDaemon:
                         local_wins = versions.concurrent_winner(stat.st_mtime_ns, self.config.node_id,
                                                                 remote_mtime, peer_id) == "a"
                         if local_wins:
-                            saved = self.transport.ssh(peer_id, ["save-conflict", rel, self.config.node_id])
+                            saved = self.transport.call(peer_id, ["save-conflict", rel, self.config.node_id])
                             self._record_conflict(rel, self.config.node_id, peer_id, stat.st_mtime_ns, remote_mtime,
                                                   f"remote:{peer_id}:{saved['saved']}")
                             self.state.set_vv(rel, resolved)
@@ -408,7 +411,7 @@ class DFRDaemon:
                         old is None or remote_hash != old["synced_sha256"]):
                     local_wins = stat.st_mtime_ns > remote_mtime or (stat.st_mtime_ns == remote_mtime and self.config.node_id < peer_id)
                     if local_wins:
-                        saved = self.transport.ssh(peer_id, ["save-conflict", rel, self.config.node_id])
+                        saved = self.transport.call(peer_id, ["save-conflict", rel, self.config.node_id])
                         self._record_conflict(rel, self.config.node_id, peer_id, stat.st_mtime_ns, remote_mtime,
                                               f"remote:{peer_id}:{saved['saved']}")
                     else:
@@ -738,18 +741,8 @@ class DFRDaemon:
         self.log("warning", "conflict", rel, result=winner, detail=f"conflit avec {loser}; version perdante conservée")
 
     def _fetch(self, peer_id, rel, expected=None):
-        """Télécharge `rel` depuis un pair dans `.dfr/tmp` et vérifie son SHA-256 avant toute mise en place."""
-        temp = self.config.root / ".dfr" / "tmp" / rel
-        temp.parent.mkdir(parents=True, exist_ok=True)
-        target = self.config.peers[peer_id]
-        cmd = ["rsync", "-a", "--partial", "-e", f"ssh -i {self.config.ssh_key} -o BatchMode=yes -o StrictHostKeyChecking=yes -o ControlMaster=auto -o ControlPersist=60 -o ControlPath=/var/lib/dfr/.ssh/cm-%C",
-               f"{target}:{self.config.root.as_posix()}/{rel}", str(temp)]
-        result = __import__("subprocess").run(cmd, capture_output=True, text=True, timeout=3600)
-        if result.returncode: raise RuntimeError(result.stderr.strip() or "rsync pull en échec")
-        if expected and expected != "dir" and State.digest(temp) != expected:
-            temp.unlink()
-            raise RuntimeError("empreinte différente après transfert : le fichier sera redemandé")
-        return temp
+        """Télécharge `rel` depuis un pair dans `.dfr/tmp` (reprise, delta, SHA-256 vérifié avant mise en place)."""
+        return self.transport.fetch(peer_id, rel, expected if expected != "dir" else None)
 
     def _pull(self, peer_id, rel, expected=None, vv=None):
         source = self.safe_path(rel)
@@ -1076,6 +1069,8 @@ class DFRDaemon:
         server = ControlServer(self.config.socket, self)
         os.chmod(self.config.socket, 0o660)
         threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.net = NetServer(self.config, self.log)
+        self.net.start()
         signal.signal(signal.SIGTERM, lambda *_: setattr(self, "running", False))
         signal.signal(signal.SIGINT, lambda *_: setattr(self, "running", False))
         signal.signal(signal.SIGHUP, lambda *_: setattr(self, "reload_requested", True))
@@ -1114,6 +1109,6 @@ class DFRDaemon:
                 self.reconcile_requested = False
                 self.reconcile(); next_reconcile = now + self.config.reconcile_interval_s
             time.sleep(0.05)
-        server.shutdown(); server.server_close(); self.watcher.close(); self.state.close()
+        server.shutdown(); server.server_close(); self.net.stop(); self.transport.close(); self.watcher.close(); self.state.close()
         try: self.config.socket.unlink()
         except FileNotFoundError: pass

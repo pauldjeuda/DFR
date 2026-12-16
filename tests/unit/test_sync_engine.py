@@ -113,13 +113,13 @@ def test_restore_conflict_reads_id_from_control_arguments(tmp_path):
     )
     daemon.state.db.commit()
     conflict_id = cursor.lastrowid
-    ssh_calls = []
-    daemon.transport.ssh = lambda peer, args: ssh_calls.append((peer, args))
+    rpc_calls = []
+    daemon.transport.call = lambda peer, args: rpc_calls.append((peer, args))
 
     try:
         result = daemon.control({"command": "restore-conflict", "args": {"id": conflict_id}})
         assert result == {"restored": True}
-        assert ssh_calls == [
+        assert rpc_calls == [
             ("node-b", ["restore-conflict", "report.txt", ".dfr/conflicts/saved/report.txt"])
         ]
     finally:

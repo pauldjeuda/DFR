@@ -1,12 +1,12 @@
 # Décisions d'architecture
 
-La version 1 du dossier de référence autorise un démon Python si l'équipe acte ce choix en phase 0. DFR retient Python 3.10 (minimum) pour le démon afin d'implémenter et maintenir les règles de réplication, conflits, tombstones et contrôle local dans un code commun. Le noyau Linux, `rsync`, SSH, SQLite et systemd restent les mécanismes du système.
+La version 1 du dossier de référence autorise un démon Python si l'équipe acte ce choix en phase 0. DFR retient Python 3.10 (minimum) pour le démon afin d'implémenter et maintenir les règles de réplication, conflits, tombstones et contrôle local dans un code commun. Le noyau Linux, SQLite et systemd restent les mécanismes du système.
 
 | Sujet | Décision |
 |---|---|
 | Démon | Python 3.10+, surveillance inotify via libc, sans dépendance Python pour inotify |
 | Configuration | INI (`/etc/dfr/dfr.conf`) |
-| Transfert | rsync sur SSH ; aucune socket TCP propriétaire |
+| Transfert | TLS 1.3 mutuel, protocole propre de DFR (`docs/protocole-reseau.md`) ; ni SSH ni rsync depuis C3 |
 | Index | SQLite en mode WAL |
 | Contrôle local | Socket Unix, JSON par ligne |
 | Conflit | mtime le plus récent ; égalité départagée par ordre lexicographique des identifiants ; version perdante archivée |
@@ -27,6 +27,19 @@ La sélection Python remplace le premier squelette C99, qui n'avait pas encore d
 | Migration | Les états existants reçoivent `{"_init":1}` partout : contenus identiques = versions égales, contenus différents = concurrents. |
 | Horloge injectable | `dfr/clock.py` (`now()`, `now_ns()`, `set_source()`), utilisée par l'état, les garde-fous et la purge. |
 
-**Limite connue (traitée au chantier C3)** : avec le transport rsync actuel, un pair peut écraser un fichier que
-l'utilisateur vient de modifier sur l'autre machine *avant* que son démon ne l'ait vu (fenêtre de quelques centaines de
-millisecondes, debounce). Le nouveau protocole TLS devra écrire « seulement si l'empreinte locale est celle de l'index ».
+**Limite connue de C2, fermée par C3** : l'ancien transport rsync pouvait écraser un fichier que l'utilisateur venait de
+modifier avant que son démon ne l'ait vu. Le dépôt TLS est désormais conditionnel (voir ci-dessous).
+
+## Décisions du chantier C3 (transport TLS 1.3 mutuel)
+
+| Sujet | Décision |
+|---|---|
+| Remplacement de SSH/rsync | Protocole maison sur TLS 1.3 dans `dfr/net/` (serveur dans le démon, client dans `dfr/transport.py`). Dépendance : `python3-cryptography` (génération des certificats ; le TLS lui-même vient du module `ssl` de Python). Supprimés : `ssh-gate`, `setup-ssh.sh`, `dfr-shell`, ControlMaster, paquets `rsync`/`openssh-*`. Le compte `dfr` a pour shell `nologin`. |
+| Identité | Certificat auto-signé ECDSA P-256 par nœud ; identité = SHA-256 du certificat ; confiance = certificat présent dans `peers_dir` **et** pair déclaré dans `[peers]`. Pas d'AC. |
+| Reuse du code d'index | Les opérations d'index passent par `dfr.cli.remote` (liste blanche) : le comportement de C1/C2 (garde-fous, vecteurs) est inchangé. |
+| Écriture conditionnelle | Un dépôt est refusé (`busy`) si le fichier local diffère de l'index (édition non encore vue). Rejoué ensuite par le mécanisme de reprise du démon. |
+| Intégrité | SHA-256 vérifié à l'arrivée dans les deux sens, partiel dans `.dfr/tmp`, `rename` atomique, 3 retransmissions avant échec. |
+| Delta (F3) | Blocs fixes de 1 Mio pour les fichiers ≥ 16 Mio ; base vérifiée (`base_sha256`) avant application, sinon repli sur un envoi complet. Limite : une insertion au milieu retransfère la suite du fichier. |
+| Parallélisme | `[sync] max_parallel_transfers` (4 par défaut) ; petits fichiers (≤ 256 Kio) regroupés par lots de 200 / 4 Mio, un seul fsync d'index par lot. |
+| Anciens champs | `[ssh]` est ignoré s'il reste dans un fichier existant (aucune erreur) ; pairs au format `utilisateur@hôte` encore acceptés (l'utilisateur est ignoré), port optionnel `hôte:port`. |
+| Incompatibilité | Pas de passerelle avec la v0.1.0 : mise à niveau de **tous** les nœuds ensemble (`docs/protocole-reseau.md`). |

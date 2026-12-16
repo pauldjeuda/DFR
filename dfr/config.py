@@ -17,7 +17,12 @@ class Config:
     trash_retention_days: int = 7
     excludes: tuple[str, ...] = ("*.swp", "*.tmp", ".~lock.*")
     peers: dict[str, str] = field(default_factory=dict)
-    ssh_key: Path = Path("/var/lib/dfr/.ssh/id_ed25519")
+    tls_listen: str = "0.0.0.0"
+    tls_port: int = 7420
+    tls_cert: Path = Path("/var/lib/dfr/tls/node.crt")
+    tls_key: Path = Path("/var/lib/dfr/tls/node.key")
+    tls_peers_dir: Path = Path("/var/lib/dfr/tls/peers")
+    max_parallel_transfers: int = 4
     log_level: str = "info"
     log_retention_days: int = 30
     bind: str = "127.0.0.1:8080"
@@ -39,7 +44,7 @@ class Config:
         path = Path(filename)
         with path.open(encoding="utf-8") as stream:
             parser.read_file(stream)
-        for section in ("node", "sync", "peers", "ssh", "logging", "web"):
+        for section in ("node", "sync", "peers", "logging", "web"):
             if not parser.has_section(section):
                 raise ValueError(f"section [{section}] manquante")
         node_id = parser.get("node", "id").strip()
@@ -56,7 +61,7 @@ class Config:
         for peer_id, target in peers.items():
             if not peer_id or not re.fullmatch(r"[A-Za-z0-9_.-]+", peer_id):
                 raise ValueError(f"identifiant de pair invalide : {peer_id}")
-            if not re.fullmatch(r"[A-Za-z0-9_.-]+@(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:]+\])", target):
+            if not re.fullmatch(r"(?:[A-Za-z0-9_.-]+@)?(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:]+\])(?::[0-9]{1,5})?", target):
                 raise ValueError(f"déclaration de pair invalide : {peer_id}")
         debounce = parser.getint("sync", "debounce_ms", fallback=1000)
         interval = parser.getint("sync", "reconcile_interval_s", fallback=300)
@@ -65,12 +70,19 @@ class Config:
         if min(debounce, interval, hash_limit, retention) < 1:
             raise ValueError("les seuils [sync] doivent être supérieurs à zéro")
         excludes = tuple(x.strip() for x in parser.get("sync", "exclude", fallback="*.swp, *.tmp, .~lock.*").split(",") if x.strip())
-        ssh_key = Path(parser.get("ssh", "key")).expanduser()
+        tls_port = parser.getint("tls", "port", fallback=7420)
+        if not 1 <= tls_port <= 65535: raise ValueError("[tls] port invalide")
+        parallel = parser.getint("sync", "max_parallel_transfers", fallback=4)
+        if parallel < 1: raise ValueError("[sync] max_parallel_transfers doit être supérieur à zéro")
+        tls_paths = {name: Path(parser.get("tls", name, fallback=default)).expanduser() for name, default in (
+            ("cert", "/var/lib/dfr/tls/node.crt"), ("key", "/var/lib/dfr/tls/node.key"), ("peers_dir", "/var/lib/dfr/tls/peers"))}
+        if any(not p.is_absolute() for p in tls_paths.values()):
+            raise ValueError("les chemins [tls] doivent être absolus")
         state_db = Path(parser.get("node", "state_db", fallback="/var/lib/dfr/state.db")).expanduser()
         log_file = Path(parser.get("logging", "file", fallback="/var/log/dfr/dfr.log")).expanduser()
         control_socket = Path(parser.get("web", "socket", fallback="/run/dfr/dfr.sock")).expanduser()
-        if any(not p.is_absolute() for p in (ssh_key, state_db, log_file, control_socket)):
-            raise ValueError("les chemins ssh.key, node.state_db, logging.file et web.socket doivent être absolus")
+        if any(not p.is_absolute() for p in (state_db, log_file, control_socket)):
+            raise ValueError("les chemins node.state_db, logging.file et web.socket doivent être absolus")
         log_level = parser.get("logging", "level", fallback="info").lower()
         if log_level not in {"debug", "info", "warning", "error"}:
             raise ValueError("[logging] level doit être debug, info, warning ou error")
@@ -92,7 +104,7 @@ class Config:
             node_id=node_id, root=root, debounce_ms=debounce,
             reconcile_interval_s=interval, max_hash_size_mb=hash_limit,
             trash_retention_days=retention, excludes=excludes, peers=peers,
-            ssh_key=ssh_key, log_level=log_level,
+            log_level=log_level,
             log_retention_days=log_retention,
             bind=bind,
             state_db=state_db,
@@ -100,4 +112,7 @@ class Config:
             socket=control_socket,
             trash_dir=root / ".dfr" / "trash", conflicts_dir=root / ".dfr" / "conflicts",
             require_mount=require_mount, **safety,
+            tls_listen=parser.get("tls", "listen", fallback="0.0.0.0"), tls_port=tls_port,
+            tls_cert=tls_paths["cert"], tls_key=tls_paths["key"], tls_peers_dir=tls_paths["peers_dir"],
+            max_parallel_transfers=parallel,
         )
