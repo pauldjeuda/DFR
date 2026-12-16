@@ -127,6 +127,7 @@ Ubuntu 22.04, mise à niveau depuis une vraie v0.1.0 (état SSH). Limite : un co
 groupe `dfr`. Le seul fichier dont la présence n'est pas testée par la CI est la purge avec le service en cours d'exécution
 (le compte n'est alors pas supprimé : `prerm` arrête normalement le service sous systemd).
 6. [#6 — C5 : paquet sans configuration](https://github.com/pauldjeuda/DFR/pull/6) (base : C4)
+7. [#7 — C6 : interface web](https://github.com/pauldjeuda/DFR/pull/7) (base : C5)
 
 **C6 — ce qui a réellement été exécuté / non vérifié** : 14 écrans servis par Flask, API sous `/api`, protections (Host, Origin,
 `Sec-Fetch-Site`, jeton CSRF, CSP) avec tests négatifs ; tests unitaires (`test_c6_web.py`, 72 tests) ; e2e Playwright (Chromium) sur les
