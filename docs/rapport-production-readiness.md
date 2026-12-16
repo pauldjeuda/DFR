@@ -13,7 +13,7 @@ sont livrés et prouvés (C0 à C5). Les trois autres (C6 à C8) ne sont pas com
 | C2 Vecteurs de versions | [#3](https://github.com/pauldjeuda/DFR/pull/3) (base : #2) | **Livré** (idem) | 298 tests, dont 200 graines de convergence 2–5 nœuds, horloges ±1 h |
 | C3 Transport TLS mutuel | [#4](https://github.com/pauldjeuda/DFR/pull/4) (base : #3) | **Livré** (unitaire + 3 nœuds réels en processus sur TLS ; conteneurs non vérifiés) | 350 tests (Python 3.10/3.12/3.13), `docs/performance.md`, `docs/protocole-reseau.md` ; SSH/rsync supprimés |
 | C4 Découverte et appairage | [#5](https://github.com/pauldjeuda/DFR/pull/5) (base : #4) | **Livré** (unitaire + 2 vrais démons ; réseau multicast réel non vérifié) | 369 tests ; SPAKE2 P-256, `docs/protocole-reseau.md` |
-| C5 Installation zéro configuration | à ouvrir (base : #5) | **Livré** (paquet construit, installé, réinstallé et purgé pour de vrai sur Ubuntu 24.04 ; sans systemd actif) | `docs/architecture-decisions.md` (C5) |
+| C5 Installation zéro configuration | [#6](https://github.com/pauldjeuda/DFR/pull/6) (base : #5) | **Livré** (paquet construit, installé, réinstallé et purgé pour de vrai sur Ubuntu 24.04 ; sans systemd actif) | `docs/architecture-decisions.md` (C5) |
 | C6 Interface web (14 écrans) et API | — | **Non commencé** | — |
 | C7 Qualification pannes/charge/distributions | — | **Non commencé** (Docker indisponible dans l'environnement de travail) | — |
 | C8 Conformité, documentation, release | — | **Non commencé** (licence non fournie) | — |
@@ -126,3 +126,4 @@ double-clic dans un gestionnaire de paquets graphique, `dfr-open`/`dfr-notify` d
 Ubuntu 22.04, mise à niveau depuis une vraie v0.1.0 (état SSH). Limite : un compte créé après l'installation n'est pas dans le
 groupe `dfr`. Le seul fichier dont la présence n'est pas testée par la CI est la purge avec le service en cours d'exécution
 (le compte n'est alors pas supprimé : `prerm` arrête normalement le service sous systemd).
+6. [#6 — C5 : paquet sans configuration](https://github.com/pauldjeuda/DFR/pull/6) (base : C4)
