@@ -43,3 +43,15 @@ modifier avant que son démon ne l'ait vu. Le dépôt TLS est désormais conditi
 | Parallélisme | `[sync] max_parallel_transfers` (4 par défaut) ; petits fichiers (≤ 256 Kio) regroupés par lots de 200 / 4 Mio, un seul fsync d'index par lot. |
 | Anciens champs | `[ssh]` est ignoré s'il reste dans un fichier existant (aucune erreur) ; pairs au format `utilisateur@hôte` encore acceptés (l'utilisateur est ignoré), port optionnel `hôte:port`. |
 | Incompatibilité | Pas de passerelle avec la v0.1.0 : mise à niveau de **tous** les nœuds ensemble (`docs/protocole-reseau.md`). |
+
+## Décisions du chantier C5 (installation sans configuration)
+
+| Sujet | Décision |
+|---|---|
+| Installation | `apt install ./dfr.deb` suffit : aucune question, aucun mot de passe. Services activés **et démarrés** à l'installation (`dh_installsystemd` par défaut). |
+| Configuration | `/usr/share/dfr/dfr.conf.default` copiée vers `/etc/dfr/dfr.conf` **seulement si absente** ; l'identifiant du nœud vient du nom d'hôte. Fichier hors `conffiles` : une mise à niveau n'écrase jamais une configuration modifiée. |
+| Droits | Compte `dfr` en `nologin`, groupe `dfr`, `/srv/dfr/data` en `2775` (setgid) et `UMask=0002` du démon : tout fichier créé reste modifiable par le groupe. Les comptes humains (uid 1000–59999, shell de connexion) sont ajoutés au groupe `dfr` à l'installation. Un compte créé *après* l'installation doit être ajouté par l'administrateur (limite documentée, message clair dans `dfr-open`). |
+| Durcissement systemd | `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp/Devices`, protections noyau, `RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6`, `CapabilityBoundingSet=` vide, `SystemCallFilter=@system-service`, `NoNewPrivileges`, `Restart=always`. Non retenu : `MemoryDenyWriteExecute` (risque avec `ctypes`/inotify, non éprouvé). |
+| Lanceur | `dfr-open` (menu « DFR ») crée `~/DFR` → `/srv/dfr/data` sans jamais écraser un élément existant, signale en français ce qui manque, ouvre l'interface (ou le dossier avec `--dossier`). |
+| Notifications | `dfr-notify` (démarrage de session, `/etc/xdg/autostart`) interroge le socket local et n'avertit que des nouveautés (suppression massive en attente, dossier introuvable, pair absent, conflit, arrêt) ; `notify-send` si présent, sinon sortie texte. |
+| Désinstallation | `purge` supprime l'état interne, la configuration et le compte ; **jamais `/srv/dfr/data`**. |

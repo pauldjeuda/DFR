@@ -1,0 +1,39 @@
+# Configuration créée automatiquement à l'installation de DFR. Rien n'est à modifier pour démarrer :
+# l'appairage des ordinateurs se fait depuis l'application DFR (code à 6 chiffres).
+[node]
+id = @NODE_ID@
+root = /srv/dfr/data
+state_db = /var/lib/dfr/state.db
+
+[sync]
+debounce_ms = 1000
+reconcile_interval_s = 300
+trash_retention_days = 7
+exclude = *.swp, *.tmp, .~lock.*
+
+[safety]
+max_delete_count = 100
+max_delete_percent = 30
+percent_min_files = 10
+require_mount = false
+peer_stale_days = 30
+
+[tls]
+listen = 0.0.0.0
+port = 7420
+pair_port = 7421
+cert = /var/lib/dfr/tls/node.crt
+key = /var/lib/dfr/tls/node.key
+peers_dir = /var/lib/dfr/tls/peers
+
+[discovery]
+enabled = true
+
+[logging]
+level = info
+retention_days = 30
+file = /var/log/dfr/dfr.log
+
+[web]
+bind = 127.0.0.1:8080
+socket = /run/dfr/dfr.sock

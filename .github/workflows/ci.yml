@@ -113,7 +113,7 @@ jobs:
               apt-get update
               apt-get install -y --no-install-recommends \
                 build-essential debhelper dh-python python3-all python3-flask python3-cryptography gunicorn \
-                lintian
+                lintian desktop-file-utils
 
               scripts/build-deb.sh
               package=$(find build -maxdepth 1 -type f -name "dfr_*_all.deb" -print -quit)
@@ -123,18 +123,28 @@ jobs:
               # Keep the report visible while license and copyright metadata are undecided.
               lintian "$package" || echo "Lintian report emitted; consult it before distribution."
 
+              useradd -m -s /bin/bash alice
               apt-get install -y "./$package"
+              # Installation sans question : compte, groupe, dossiers, configuration, accès des utilisateurs
               test "$(stat -c "%U:%G %a" /etc/dfr/dfr.conf)" = "dfr:dfr 640"
-              grep -q "^ReadWritePaths=.* /etc/dfr " /lib/systemd/system/dfr-web.service
-              grep -q "^ReadWritePaths=/srv/dfr " /lib/systemd/system/dfr-web.service
-              su -s /bin/sh dfr -c "test -w /etc/dfr/dfr.conf"
-              test -x /usr/sbin/dfrd
-              test -x /usr/bin/dfr-ctl
+              test "$(stat -c "%U:%G %a" /srv/dfr/data)" = "dfr:dfr 2775"
+              test "$(getent passwd dfr | cut -d: -f7)" = /usr/sbin/nologin
+              id -nG alice | grep -qw dfr
+              grep -q "^bind = 127.0.0.1:8080" /etc/dfr/dfr.conf
+              grep -q "^ReadWritePaths=/srv/dfr " /usr/lib/systemd/system/dfr-web.service || grep -q "^ReadWritePaths=/srv/dfr " /lib/systemd/system/dfr-web.service
+              test -x /usr/sbin/dfrd && test -x /usr/bin/dfr-ctl && test -x /usr/bin/dfr-open && test -x /usr/bin/dfr-notify
+              desktop-file-validate /usr/share/applications/dfr.desktop /etc/xdg/autostart/dfr-notify.desktop
+              test -z "$(command -v rsync)" && test -z "$(command -v sshd)"
               dfrd --check --config /etc/dfr/dfr.conf
-              dfr-ctl --check --config /etc/dfr/dfr.conf
               su -s /bin/sh dfr -c "dfrd --check --config /etc/dfr/dfr.conf && dfr-ctl --check --config /etc/dfr/dfr.conf"
               su -s /bin/sh dfr -c "python3 -c \"from dfr.web import create_app; assert create_app().test_client().get(chr(47)).status_code == 200\""
+              # une réinstallation conserve la configuration modifiée et les fichiers de l'utilisateur
+              sed -i "s/^id = .*/id = test-conserve/" /etc/dfr/dfr.conf
+              echo bonjour > /srv/dfr/data/garde.txt
+              apt-get install -y --reinstall "./$package"
+              grep -q "^id = test-conserve" /etc/dfr/dfr.conf
               dpkg -P dfr
+              test "$(cat /srv/dfr/data/garde.txt)" = bonjour   # la purge ne supprime jamais les fichiers de l'utilisateur
             '
 
       - name: Publier le paquet comme artefact
