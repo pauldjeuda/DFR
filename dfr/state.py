@@ -6,9 +6,10 @@ import hashlib
 import os
 import sqlite3
 import threading
-import time
 from pathlib import Path
 from typing import Any
+
+from . import clock
 
 # --- Migrations de schéma -------------------------------------------------
 # `PRAGMA user_version` porte la version du schéma. Toute évolution ajoute une
@@ -36,7 +37,21 @@ CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 # Index 0 = passage de la version 0 (base vide ou base v0.1.0, qui n'avait pas
 # de user_version) à la version 1. Les instructions sont idempotentes (IF NOT
 # EXISTS) : une base v0.1.0 existante est donc adoptée sans perte.
-MIGRATIONS: list[str] = [SCHEMA_V1]
+# v2 (chantier C1) : cache d'empreinte (inode), répertoires, garde-fous, acquittements.
+SCHEMA_V2 = """
+ALTER TABLE files ADD COLUMN inode INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE files ADD COLUMN kind TEXT NOT NULL DEFAULT 'file';
+ALTER TABLE conflicts ADD COLUMN kind TEXT NOT NULL DEFAULT 'conflict';
+ALTER TABLE conflicts ADD COLUMN status TEXT NOT NULL DEFAULT 'open';
+ALTER TABLE peers ADD COLUMN in_review INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE pending_deletes(id INTEGER PRIMARY KEY, ts REAL NOT NULL, origin TEXT NOT NULL,
+  items TEXT NOT NULL, count INTEGER NOT NULL, total INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending', resolved_ts REAL, resolution TEXT NOT NULL DEFAULT '');
+CREATE TABLE delete_window(id INTEGER PRIMARY KEY, ts REAL NOT NULL, origin TEXT NOT NULL, path TEXT NOT NULL);
+CREATE TABLE tombstone_acks(path TEXT NOT NULL, peer TEXT NOT NULL, ts REAL NOT NULL, PRIMARY KEY(path, peer))
+"""
+
+MIGRATIONS: list[str] = [SCHEMA_V1, SCHEMA_V2]
 SCHEMA_VERSION = len(MIGRATIONS)
 
 
@@ -146,27 +161,54 @@ class State:
                 h.update(chunk)
         return h.hexdigest()
 
-    def fingerprint(self, path: Path, rel: str, full_hash_limit_mb: int, force: bool = False) -> str:
+    def fingerprint(self, path: Path, rel: str, _legacy_limit_mb: int = 0, force: bool = False) -> str:
+        """SHA-256 complet, toujours (plus de repli `meta:` : chantier C1).
+
+        Le cache `(taille, mtime_ns, inode)` évite de relire un fichier inchangé ;
+        `force=True` le contourne. Le fichier est lu par blocs de 1 Mio.
+        """
         st = path.lstat()
-        if path.is_symlink(): return self.digest(path)
-        if st.st_size > full_hash_limit_mb * 1024 * 1024:
-            return f"meta:{st.st_size}:{st.st_mtime_ns}"
+        if path.is_symlink():
+            return self.digest(path)
         indexed = self.file(rel)
-        if not force and indexed and indexed["size"] == st.st_size and indexed["mtime_ns"] == st.st_mtime_ns:
+        if (not force and indexed and indexed["size"] == st.st_size and indexed["mtime_ns"] == st.st_mtime_ns
+                and indexed["inode"] == st.st_ino and indexed["kind"] == "file"):
             return indexed["sha256"]
         return self.digest(path)
+
+    def cached_fingerprint(self, path: Path, rel: str) -> str:
+        """Comme `fingerprint` mais sans jamais écrire : pour les opérations en lecture seule."""
+        return self.fingerprint(path, rel)
+
+    def meta_get(self, key: str, default: str | None = None) -> str | None:
+        row = self.db.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
+        return row[0] if row else default
+
+    def meta_set(self, key: str, value: str) -> None:
+        with self.db.transaction():
+            self.db.execute("INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                            (key, value))
+
+    def ack_tombstone(self, rel: str, peer: str) -> None:
+        with self.db.transaction():
+            self.db.execute("INSERT INTO tombstone_acks(path,peer,ts) VALUES(?,?,?) "
+                            "ON CONFLICT(path,peer) DO UPDATE SET ts=excluded.ts", (rel, peer, clock.now()))
+
+    def tombstone_acks(self, rel: str) -> set[str]:
+        return {row[0] for row in self.db.execute("SELECT peer FROM tombstone_acks WHERE path=?", (rel,))}
 
     def file(self, rel: str):
         return self.db.execute("SELECT * FROM files WHERE path=?", (rel,)).fetchone()
 
-    def record_file(self, rel: str, size: int, mtime_ns: int, digest: str, *, synced: bool = True, origin: str = ""):
+    def record_file(self, rel: str, size: int, mtime_ns: int, digest: str, *, synced: bool = True, origin: str = "",
+                    inode: int = 0, kind: str = "file"):
         with self.db.transaction():
-            self.db.execute("""INSERT INTO files(path,size,mtime_ns,sha256,synced_sha256,origin,updated)
-              VALUES(?,?,?,?,?,?,?) ON CONFLICT(path) DO UPDATE SET size=excluded.size,
+            self.db.execute("""INSERT INTO files(path,size,mtime_ns,sha256,synced_sha256,origin,updated,inode,kind)
+              VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(path) DO UPDATE SET size=excluded.size,
               mtime_ns=excluded.mtime_ns,sha256=excluded.sha256,
               synced_sha256=CASE WHEN ? THEN excluded.sha256 ELSE files.synced_sha256 END,
-              origin=excluded.origin,updated=excluded.updated""",
-              (rel, size, mtime_ns, digest, digest if synced else None, origin, time.time(), int(synced)))
+              origin=excluded.origin,updated=excluded.updated,inode=excluded.inode,kind=excluded.kind""",
+              (rel, size, mtime_ns, digest, digest if synced else None, origin, clock.now(), inode, kind, int(synced)))
             self.db.execute("DELETE FROM tombstones WHERE path=?", (rel,))
 
     def add_tombstone(self, rel: str, mtime_ns: int, node: str):
@@ -175,12 +217,12 @@ class State:
               ON CONFLICT(path) DO UPDATE SET mtime_ns=excluded.mtime_ns,node=excluded.node,created=excluded.created
               WHERE excluded.mtime_ns>tombstones.mtime_ns
                  OR (excluded.mtime_ns=tombstones.mtime_ns AND excluded.node<tombstones.node)""",
-              (rel, mtime_ns, node, time.time()))
+              (rel, mtime_ns, node, clock.now()))
             self.db.execute("DELETE FROM files WHERE path=?", (rel,))
 
     def log(self, node: str, level: str, event: str, path: str = "", peer: str = "", result: str = "", duration_ms: int = 0, size: int = 0, detail: str = ""):
         self.db.execute("INSERT INTO operations(ts,level,node,event,path,peer,result,duration_ms,bytes,detail) VALUES(?,?,?,?,?,?,?,?,?,?)",
-                        (time.time(), level, node, event, path, peer, result, duration_ms, size, detail[:2000]))
+                        (clock.now(), level, node, event, path, peer, result, duration_ms, size, detail[:2000]))
         self.db.commit()
 
     def logs(self, limit: int = 200, offset: int = 0, filters: dict[str, Any] | None = None):

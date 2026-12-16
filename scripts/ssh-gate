@@ -9,7 +9,7 @@ sys.path.insert(0, "/usr/lib/python3/dist-packages")
 from dfr.config import Config
 
 ROOT = Config.load("/etc/dfr/dfr.conf").root.resolve()
-ALLOWED = {"stat", "hash", "list", "begin-apply", "record", "apply-delete", "apply-rename", "save-conflict", "restore-conflict"}
+ALLOWED = {"stat", "hash", "list", "begin-apply", "record", "apply-delete", "apply-rename", "save-conflict", "restore-conflict", "mkdir"}
 
 try:
     command = shlex.split(os.environ.get("SSH_ORIGINAL_COMMAND", ""), posix=True)

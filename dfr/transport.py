@@ -8,6 +8,8 @@ import shlex
 import subprocess
 import time
 
+from . import clock
+
 
 class Transport:
     def __init__(self, config, state, logger):
@@ -65,10 +67,15 @@ class Transport:
             except Exception as exc:
                 self.logger("error", "sync_verify_error", rel, peer_id, "failed", elapsed, size, str(exc))
                 raise
-        self.state.db.execute("UPDATE peers SET online=1,last_success=?,last_error='' WHERE id=?", (time.time(), peer_id)); self.state.db.commit()
+        self.state.db.execute("UPDATE peers SET online=1,last_success=?,last_error='' WHERE id=?", (clock.now(), peer_id)); self.state.db.commit()
 
-    def delete(self, peer_id: str, rel: str, mtime_ns: int, origin_node: str | None = None):
-        return self.ssh(peer_id, ["apply-delete", rel, str(mtime_ns), origin_node or self.config.node_id])
+    def delete(self, peer_id: str, rel: str, mtime_ns: int, origin_node: str | None = None, confirmed: bool = False):
+        args = ["apply-delete", rel, str(mtime_ns), origin_node or self.config.node_id]
+        if confirmed: args.append("1")
+        return self.ssh(peer_id, args)
+
+    def mkdir(self, peer_id: str, rel: str):
+        return self.ssh(peer_id, ["mkdir", rel])
 
     def rename(self, peer_id: str, old: str, new: str):
         self.ssh(peer_id, ["apply-rename", old, new, self.config.node_id])

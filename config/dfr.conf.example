@@ -6,9 +6,18 @@ state_db = /var/lib/dfr/state.db
 [sync]
 debounce_ms = 1000
 reconcile_interval_s = 300
+# max_hash_size_mb est obsolète : l'empreinte SHA-256 est toujours complète (docs/securite-des-donnees.md)
 max_hash_size_mb = 100
 trash_retention_days = 7
 exclude = *.swp, *.tmp, .~lock.*
+
+# Garde-fous de sécurité des données (voir docs/securite-des-donnees.md)
+[safety]
+max_delete_count = 100
+max_delete_percent = 30
+percent_min_files = 10
+require_mount = false
+peer_stale_days = 30
 
 [peers]
 # node-b = dfr@192.168.1.12

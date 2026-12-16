@@ -15,6 +15,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from logging.handlers import WatchedFileHandler
 from pathlib import Path
 
+from . import clock, safety
 from .config import Config
 from .state import State
 from .transport import Transport
@@ -67,11 +68,21 @@ class ControlHandler(socketserver.StreamRequestHandler):
 
 
 class DFRDaemon:
+    root_status = safety.RootStatus(True)
+    _root_checked = 0.0
+    held_paths: frozenset = frozenset()  # suppressions distantes suspendues pendant la réconciliation en cours
+    batch_gate_done = False
+    user_confirmed = False  # vrai pendant l'application d'un lot de suppressions confirmé par l'utilisateur
+
     def __init__(self, config: Config, config_path="/etc/dfr/dfr.conf"):
         self.config = config
         self.config_path = config_path
-        self.config.root.mkdir(parents=True, exist_ok=True)
         self.state = State(config.state_db)
+        # Ne jamais créer la racine si DFR y connaît déjà des fichiers : un point de
+        # montage absent serait recréé sur le disque système, vide.
+        if not self.state.db.execute("SELECT 1 FROM files LIMIT 1").fetchone():
+            self.config.root.mkdir(parents=True, exist_ok=True)
+        self.root_status = safety.check_root(config, self.state)
         self.logger = make_logger(config)
         self.transport = Transport(config, self.state, self.log)
         self.pending = {}
@@ -112,10 +123,25 @@ class DFRDaemon:
     def control(self, request):
         action = request.get("command")
         if action == "status":
+            pending = len(safety.pending_batches(self.state))
+            state = ("root_unavailable" if not self.root_status.ok else "paused" if self.paused
+                     else "awaiting_confirmation" if pending else "ok")
             return {"node": self.config.node_id, "running": self.running, "paused": self.paused,
                 "queue": len(self.pending) + sum(len(batch) for batch in self.queued_pushes.values()),
                 "uptime_s": int(time.time()-self.started),
-                "last_success": self.last_sync, "root": str(self.config.root)}
+                "last_success": self.last_sync, "root": str(self.config.root),
+                "state": state, "root_status": self.root_status.as_dict(), "pending_deletions": pending}
+        if action == "safety": return self.safety_snapshot()
+        if action == "confirm-deletes": return self.resolve_deletions(request.get("args") or {}, confirm=True)
+        if action == "cancel-deletes": return self.resolve_deletions(request.get("args") or {}, confirm=False)
+        if action == "confirm-root":
+            self.root_status = safety.accept_root(self.config, self.state)
+            self.log("warning", "root_confirmed", result="ok" if self.root_status.ok else self.root_status.reason,
+                     detail="dossier partagé confirmé par l'utilisateur")
+            self.reconcile_requested = True
+            return self.root_status.as_dict()
+        if action == "dismiss-review":
+            return self.dismiss_review(int((request.get("args") or {}).get("id", 0)))
         if action == "peers": return self.peer_status()
         if action == "logs":
             args = dict(request.get("args", {}))
@@ -152,6 +178,9 @@ class DFRDaemon:
                 temp.replace(dest)
                 os.utime(dest, None, follow_symlinks=not dest.is_symlink())
                 self.pending[row["path"]] = time.monotonic()
+            if row["kind"] == "review":
+                self.state.db.execute("UPDATE conflicts SET status='restored' WHERE id=?", (conflict_id,))
+                self.state.db.commit()
             self.log("warning", "conflict_restore", row["path"], result="requested")
             return {"restored": True}
         raise ValueError("commande de contrôle inconnue")
@@ -167,6 +196,7 @@ class DFRDaemon:
             for future in as_completed(pending):
                 peer = pending[future]
                 peer["checked_at"] = checked_at
+                peer["stale"] = bool(getattr(self, "config", None)) and safety.peer_is_stale(self.config, peer.get("last_success"))
                 try:
                     remote = future.result()
                     peer["reachable"] = True
@@ -229,7 +259,7 @@ class DFRDaemon:
             target = self.config.trash_dir / f"{time.time_ns()}-{rel}"
             target.parent.mkdir(parents=True, exist_ok=True); shutil.copy2(backup, target, follow_symlinks=False)
             backup.unlink()
-        self.state.add_tombstone(rel, int(time.time_ns()), self.config.node_id)
+        self.state.add_tombstone(rel, clock.now_ns(), self.config.node_id)
 
     def _snapshot(self, source: Path, rel: str):
         target = self.config.root / ".dfr" / "versions" / rel
@@ -240,9 +270,10 @@ class DFRDaemon:
         else:
             shutil.copy2(source, target)
 
-    def _sync_path(self, rel: str, force_hash: bool = False):
+    def _sync_path(self, rel: str, force_hash: bool = False, confirmed: bool = False):
         source = self.safe_path(rel)
         if not source.exists() and not source.is_symlink():
+            if not confirmed and not self._gate_local_deletions([rel]): return
             for batch in self.queued_pushes.values(): batch.pop(rel, None)
             self.confirmed_peers.pop(rel, None)
             descendants = self.state.db.execute(
@@ -250,16 +281,19 @@ class DFRDaemon:
                 (len(rel) + 1, rel + "/"),
             ).fetchall()
             for row in descendants:
-                self._sync_path(row["path"])
+                self._sync_path(row["path"], confirmed=True)
             self._archive_and_trash(rel)
             tomb = self.state.db.execute("SELECT mtime_ns FROM tombstones WHERE path=?", (rel,)).fetchone()
             if not tomb:
-                self.state.add_tombstone(rel, time.time_ns(), self.config.node_id)
+                self.state.add_tombstone(rel, clock.now_ns(), self.config.node_id)
                 tomb = self.state.db.execute("SELECT mtime_ns FROM tombstones WHERE path=?", (rel,)).fetchone()
             for peer_id in self.config.peers:
                 try:
-                    result = self.transport.delete(peer_id, rel, tomb[0] if tomb else time.time_ns())
+                    result = self.transport.delete(peer_id, rel, tomb[0] if tomb else clock.now_ns(),
+                                                   **self._confirm_kwargs())
                     self.retries.pop((peer_id, rel), None)
+                    if result.get("deleted") or (not result.get("held") and not result.get("newer") and not result.get("not_empty")):
+                        self.state.ack_tombstone(rel, peer_id)
                     if result.get("newer"):
                         self._pull(peer_id, rel)
                         self.pending[rel] = time.monotonic()
@@ -268,14 +302,16 @@ class DFRDaemon:
                 except Exception as exc: self._peer_error(peer_id, rel, exc)
             self.log("info", "delete", rel, result="tombstone")
             return
-        if source.is_dir() and not source.is_symlink(): return
+        if source.is_dir() and not source.is_symlink():
+            self._sync_dir(rel)
+            return
         if not source.exists() and not source.is_symlink(): return
         mode = source.lstat().st_mode
         if not (statmod.S_ISREG(mode) or statmod.S_ISLNK(mode)):
             self.log("warning", "special_file_ignored", rel, result="ignored")
             return
         previous = self.state.file(rel)
-        current_digest = self.state.fingerprint(source, rel, self.config.max_hash_size_mb, force=force_hash)
+        current_digest = self.state.fingerprint(source, rel, force=force_hash)
         if previous and previous["sha256"] != current_digest:
             self.confirmed_peers.pop(rel, None)
         for peer_id in self.config.peers:
@@ -288,7 +324,11 @@ class DFRDaemon:
                 remote_hash = remote.get("sha256") if remote.get("exists") else None
                 remote_mtime = int(remote.get("mtime_ns", 0))
                 remote_tomb = remote.get("tombstone")
+                if remote.get("pending_delete"):
+                    continue  # le pair a une suppression de ce fichier en attente de confirmation : on n'y touche pas
                 if remote_tomb and int(remote_tomb["mtime_ns"]) >= stat.st_mtime_ns:
+                    if not self._remote_deletion_allowed(peer_id, rel, remote_tomb):
+                        continue
                     saved = self._copy_conflict(source, rel, self.config.node_id)
                     self._record_conflict(rel, remote_tomb["node"], self.config.node_id,
                                           int(remote_tomb["mtime_ns"]), stat.st_mtime_ns,
@@ -304,11 +344,15 @@ class DFRDaemon:
                     self.log("info", "delete", rel, peer_id, "remote tombstone won")
                     return
                 local_mode = statmod.S_IMODE(stat.st_mode)
+                if remote_hash == digest:
+                    self._close_reviews(peer_id, rel)
+                if not remote_hash and not remote_tomb and self._withhold_unknown(peer_id, rel, source):
+                    continue
                 if remote_hash == digest and int(remote.get("mode", local_mode)) == local_mode:
                     self._confirm_peer(rel, peer_id, digest)
                     continue
                 if remote_hash and old and remote_hash != old["synced_sha256"] and not local_changed and not self.initial_reconcile:
-                    self._pull(peer_id, rel)
+                    self._pull(peer_id, rel, remote_hash)
                     self._confirm_peer(rel, peer_id, self.state.file(rel)["sha256"])
                     continue
                 if remote_hash and (old is None or remote_hash != old["synced_sha256"]):
@@ -321,29 +365,327 @@ class DFRDaemon:
                         saved = self._copy_conflict(source, rel, self.config.node_id)
                         self._record_conflict(rel, peer_id, self.config.node_id, remote_mtime, stat.st_mtime_ns,
                                               saved.relative_to(self.config.root).as_posix())
-                        self._pull(peer_id, rel)
+                        self._pull(peer_id, rel, remote_hash)
                         continue
                 self._snapshot(source, rel)
                 self.queued_pushes.setdefault(peer_id, {})[rel] = (digest, stat.st_mtime_ns, stat.st_size,
                                                                    statmod.S_IMODE(stat.st_mode))
             except Exception as exc: self._peer_error(peer_id, rel, exc)
-        stat = source.lstat(); digest = self.state.fingerprint(source, rel, self.config.max_hash_size_mb, force=force_hash)
+        stat = source.lstat(); digest = self.state.fingerprint(source, rel, force=force_hash)
         for batch in self.queued_pushes.values():
             if rel in batch: batch[rel] = (digest, stat.st_mtime_ns, stat.st_size, statmod.S_IMODE(stat.st_mode))
-        self.state.record_file(rel, stat.st_size, stat.st_mtime_ns, digest, synced=False)
+        self.state.record_file(rel, stat.st_size, stat.st_mtime_ns, digest, synced=False, inode=stat.st_ino)
         for peer_id in tuple(self.confirmed_peers.get(rel, ())): self._confirm_peer(rel, peer_id, digest)
         if not self.config.peers:
             self.state.db.execute("UPDATE files SET synced_sha256=? WHERE path=?", (digest, rel)); self.state.db.commit()
         self.last_sync = time.time()
+
+    # ---- Garde-fous (C1) -------------------------------------------------
+    def _expand_deletions(self, rels):
+        out = {}
+        for rel in rels:
+            out[rel] = True
+            for row in self.state.db.execute("SELECT path FROM files WHERE substr(path,1,?)=?", (len(rel) + 1, rel + "/")):
+                out[row["path"]] = True
+        return list(out)
+
+    def _gate_local_deletions(self, rels) -> bool:
+        """True si ces suppressions locales peuvent être propagées ; sinon mises en attente de confirmation."""
+        paths = [p for p in self._expand_deletions(rels) if self.state.file(p) is not None]
+        if not paths:
+            return True
+        total = self.state.db.execute("SELECT count(*) FROM files").fetchone()[0]
+        if safety.gate_deletions(self.state, self.config, "local", [{"path": p} for p in paths], total):
+            return True
+        self.log("warning", "safety_pending", paths[0], result="held",
+                 detail=f"{len(paths)} suppression(s) locale(s) en attente de confirmation")
+        return False
+
+    def _gate_remote_deletions(self, peer_id, tombstones) -> set:
+        """Retourne l'ensemble des chemins de `tombstones` dont l'application est suspendue."""
+        items, owners = [], {}
+        for tomb in tombstones:
+            rel = str(tomb["path"])
+            path = self.safe_path(rel)
+            if not (path.exists() or path.is_symlink()):
+                continue
+            if not (path.is_dir() and not path.is_symlink()) and path.lstat().st_mtime_ns > int(tomb["mtime_ns"]):
+                continue  # la modification locale l'emporte : rien ne sera supprimé
+            for sub in self._expand_deletions([rel]):
+                items.append({"path": sub, "mtime_ns": int(tomb["mtime_ns"]), "node": str(tomb["node"])})
+                owners[sub] = rel
+        if not items:
+            return set()
+        total = self.state.db.execute("SELECT count(*) FROM files").fetchone()[0]
+        if safety.gate_deletions(self.state, self.config, f"peer:{peer_id}", items, total):
+            return set()
+        self.log("warning", "safety_pending", items[0]["path"], peer_id, "held",
+                 detail=f"{len(items)} suppression(s) demandée(s) par {peer_id} en attente de confirmation")
+        return set(owners.values())
+
+    def _confirm_kwargs(self):
+        return {"confirmed": True} if self.user_confirmed else {}
+
+    def _is_held(self, rel) -> bool:
+        return any(rel == held or rel.startswith(held + "/") for held in self.held_paths)
+
+    def _remote_deletion_allowed(self, peer_id, rel, tombstone) -> bool:
+        """Un tombstone distant va supprimer `rel` ici : à vérifier auprès du garde-fou (lot ou unitaire)."""
+        if self.batch_gate_done:
+            return not self._is_held(rel)
+        return not self._gate_remote_deletions(peer_id, [{"path": rel, **tombstone}])
+
+    def safety_snapshot(self):
+        batches = safety.pending_batches(self.state)
+        trash = self.config.trash_dir
+        trash_count = sum(len(files) for _, _, files in os.walk(trash)) if trash and trash.exists() else 0
+        reviews = [dict(r) for r in self.state.db.execute(
+            "SELECT id,ts,path,loser AS peer,saved_path FROM conflicts WHERE kind='review' AND status='open' ORDER BY id")]
+        return {"root": self.root_status.as_dict(), "paused": self.paused, "pending": batches,
+                "reviews": reviews, "trash_count": trash_count,
+                "thresholds": {"max_delete_count": self.config.max_delete_count,
+                               "max_delete_percent": self.config.max_delete_percent,
+                               "peer_stale_days": self.config.peer_stale_days}}
+
+    def resolve_deletions(self, args, confirm: bool):
+        ids = [int(args["id"])] if args.get("id") else [b["id"] for b in safety.pending_batches(self.state)]
+        done = []
+        for batch_id in ids:
+            batch = safety.resolve_batch(self.state, batch_id, "confirmed" if confirm else "cancelled")
+            if not batch:
+                continue
+            if confirm:
+                result = self._apply_confirmed(batch)
+            else:
+                result = self._restore_cancelled(batch)
+            self.log("warning", "safety_confirm" if confirm else "safety_cancel", result=str(result),
+                     detail=f"lot {batch_id} : {result}")
+            done.append({"id": batch_id, **result})
+        self.reconcile_requested = True
+        return {"resolved": done}
+
+    def _apply_confirmed(self, batch):
+        applied = 0
+        items = sorted(batch["items"], key=lambda item: item["path"].count("/"), reverse=True)
+        self.user_confirmed = True
+        try:
+            applied = self._apply_items(batch, items)
+        finally:
+            self.user_confirmed = False
+        return {"applied": applied}
+
+    def _apply_items(self, batch, items):
+        applied = 0
+        for item in items:
+            try:
+                if batch["origin"] == "local":
+                    self._sync_path(item["path"], confirmed=True)
+                else:
+                    peer = batch["origin"].split(":", 1)[1]
+                    self._apply_remote_tombstone(peer, item["path"], item, confirmed=True)
+                applied += 1
+            except Exception as exc:
+                self.log("error", "safety_apply_error", item["path"], detail=str(exc))
+        return applied
+
+    def _restore_cancelled(self, batch):
+        restored = missing = 0
+        origin = batch["origin"]
+        for item in sorted(batch["items"], key=lambda item: item["path"].count("/")):
+            rel = item["path"]
+            try:
+                target = self.safe_path(rel)
+                if origin == "local":
+                    if target.exists() or target.is_symlink():
+                        restored += 1
+                        continue
+                    row = self.state.file(rel)
+                    if row is not None and row["kind"] == "dir":
+                        target.mkdir(parents=True, exist_ok=True); restored += 1; continue
+                    backup = self.config.root / ".dfr" / "versions" / rel
+                    if backup.exists() or backup.is_symlink():
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        temp = self.config.root / ".dfr" / "tmp" / rel
+                        temp.parent.mkdir(parents=True, exist_ok=True)
+                        if temp.exists() or temp.is_symlink(): temp.unlink()
+                        if backup.is_symlink(): temp.symlink_to(backup.readlink())
+                        else: shutil.copy2(backup, temp)
+                        temp.replace(target); restored += 1; continue
+                    if self._restore_from_peers(rel): restored += 1
+                    else: missing += 1
+                else:
+                    peer = origin.split(":", 1)[1]
+                    row = self.state.file(rel)
+                    if row is not None and row["kind"] == "dir":
+                        self.transport.mkdir(peer, rel)
+                    elif target.exists() or target.is_symlink():
+                        os.utime(target, None, follow_symlinks=False)  # une modification récente l'emporte sur la suppression
+                        self.pending[rel] = time.monotonic()
+                    restored += 1
+            except Exception as exc:
+                missing += 1
+                self.log("error", "safety_restore_error", rel, detail=str(exc))
+        return {"restored": restored, "unrecoverable": missing}
+
+    def _restore_from_peers(self, rel) -> bool:
+        for peer_id in self.config.peers:
+            try:
+                remote = self.transport.stat(peer_id, rel)
+                if remote.get("exists") and remote.get("sha256"):
+                    self._pull(peer_id, rel, remote["sha256"])
+                    return True
+            except Exception:  # noqa: BLE001 - on essaie le pair suivant
+                continue
+        return False
+
+    def _peer_in_review(self, peer_id) -> bool:
+        row = self.state.db.execute("SELECT in_review FROM peers WHERE id=?", (peer_id,)).fetchone()
+        return bool(row and row["in_review"])
+
+    def _review_open(self, peer_id, rel) -> bool:
+        return self.state.db.execute(
+            "SELECT 1 FROM conflicts WHERE kind='review' AND status='open' AND path=? AND loser=?", (rel, peer_id)).fetchone() is not None
+
+    def _review_file(self, peer_id, rel, metadata):
+        """Fichier inconnu d'un pair resté absent trop longtemps : jamais propagé automatiquement."""
+        if self._review_open(peer_id, rel):
+            return
+        temp = self._fetch(peer_id, rel, metadata.get("sha256"))
+        stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime(clock.now())) + f"-{peer_id}-a-revoir"
+        destination = self.config.conflicts_dir / stamp / rel
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(temp), str(destination))
+        saved = destination.relative_to(self.config.root).as_posix()
+        self.state.db.execute(
+            "INSERT INTO conflicts(ts,path,winner,loser,winner_mtime,loser_mtime,saved_path,kind) VALUES(?,?,?,?,?,?,?,'review')",
+            (clock.now(), rel, "", peer_id, 0, int(metadata.get("mtime_ns", 0)), saved))
+        self.state.db.commit()
+        self.log("warning", "review_needed", rel, peer_id, "held",
+                 detail=f"fichier de {peer_id} (absent depuis longtemps) placé « à revoir »")
+
+    def _withhold_unknown(self, peer_id, rel, source) -> bool:
+        """Fichier local inconnu du pair alors que ce pair est « à revoir » : on ne le pousse pas (pas de résurrection)."""
+        released = self.state.db.execute(
+            "SELECT 1 FROM conflicts WHERE kind='review' AND status='restored' AND path=? AND loser=?", (rel, peer_id)).fetchone()
+        if released:
+            return False
+        if not (self._peer_in_review(peer_id) or self._review_open(peer_id, rel)):
+            return False
+        if not self._review_open(peer_id, rel):
+            stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime(clock.now())) + f"-{peer_id}-a-revoir"
+            destination = self.config.conflicts_dir / stamp / rel
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, destination, follow_symlinks=False)
+            self.state.db.execute(
+                "INSERT INTO conflicts(ts,path,winner,loser,winner_mtime,loser_mtime,saved_path,kind) VALUES(?,?,?,?,?,?,?,'review')",
+                (clock.now(), rel, self.config.node_id, peer_id, int(source.lstat().st_mtime_ns), 0,
+                 destination.relative_to(self.config.root).as_posix()))
+            self.state.db.commit()
+            self.log("warning", "review_needed", rel, peer_id, "held",
+                     detail=f"fichier local inconnu de {peer_id} (absent depuis longtemps) : non envoyé, à revoir")
+        return True
+
+    def _close_reviews(self, peer_id, rel):
+        self.state.db.execute("UPDATE conflicts SET status='restored' WHERE kind='review' AND status='open' AND path=? AND loser=?",
+                              (rel, peer_id))
+        self.state.db.commit()
+
+    def dismiss_review(self, review_id: int):
+        row = self.state.db.execute("SELECT * FROM conflicts WHERE id=? AND kind='review' AND status='open'", (review_id,)).fetchone()
+        if not row:
+            raise ValueError("élément à revoir introuvable")
+        rel = row["path"]
+        self.state.db.execute("UPDATE conflicts SET status='dismissed' WHERE id=?", (review_id,))
+        self.state.db.commit()
+        local = self.config.root / rel
+        if row["winner"] == self.config.node_id and (local.exists() or local.is_symlink()):
+            trash = self.config.trash_dir / f"{time.time_ns()}-{rel}"
+            trash.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(local), str(trash))
+        self.state.add_tombstone(rel, clock.now_ns(), self.config.node_id)
+        try:
+            self.transport.delete(row["loser"], rel, clock.now_ns(), self.config.node_id, confirmed=True)
+        except Exception as exc:
+            self._peer_error(row["loser"], rel, exc)
+        self.log("info", "review_dismissed", rel, row["loser"], "ok")
+        return {"dismissed": True}
+
+    # ---- Répertoires (C1) ------------------------------------------------
+    def _sync_dir(self, rel: str, peer_state=None):
+        """Réplique un répertoire (y compris vide). `peer_state` : {pair: "has"|"tomb"|"none"} issu de la réconciliation."""
+        source = self.config.root / rel
+        st = source.lstat()
+        row = self.state.file(rel)
+        if peer_state is None and row is not None and row["kind"] == "dir" and row["synced_sha256"]:
+            return  # déjà répliqué (anti-écho des événements inotify causés par DFR lui-même)
+        known = row is not None and row["kind"] == "dir"
+        self.state.record_file(rel, 0, st.st_mtime_ns, "dir", synced=False, inode=st.st_ino, kind="dir")
+        for peer_id in self.config.peers:
+            try:
+                where = (peer_state or {}).get(peer_id)
+                if where is None:
+                    where = "has" if self.transport.stat(peer_id, rel).get("exists") else "none"
+                if where == "has":
+                    self._confirm_peer(rel, peer_id, "dir")
+                elif where == "tomb" and known and not any(os.scandir(source)):
+                    # le pair a supprimé ce répertoire (vide) : on suit
+                    self._apply_remote_tombstone(peer_id, rel, {"mtime_ns": clock.now_ns(), "node": peer_id})
+                    return
+                else:
+                    self.transport.mkdir(peer_id, rel)
+                    self.retries.pop((peer_id, rel), None)
+                    self._confirm_peer(rel, peer_id, "dir")
+                    self.log("info", "mkdir", rel, peer_id, "ok")
+            except Exception as exc:
+                self._peer_error(peer_id, rel, exc)
+
+    def _pull_dir(self, peer_id, rel):
+        target = self.safe_path(rel)
+        target.mkdir(parents=True, exist_ok=True)
+        st = target.lstat()
+        self.state.record_file(rel, 0, st.st_mtime_ns, "dir", synced=False, inode=st.st_ino, kind="dir")
+        self._confirm_peer(rel, peer_id, "dir")
+        self.log("info", "mkdir", rel, peer_id, "received")
+
+    def _process_due_paths(self, rels):
+        """Traite un lot de chemins échus ; les suppressions sont évaluées ensemble par le garde-fou."""
+        missing = []
+        for rel in rels:
+            try:
+                source = self.safe_path(rel)
+                if not source.exists() and not source.is_symlink() and self.state.file(rel) is not None:
+                    missing.append(rel)
+            except ValueError:
+                continue
+        held = set(missing) if missing and not self._gate_local_deletions(missing) else set()
+        for rel in rels:
+            if rel in held: continue
+            try: self._sync_path(rel, force_hash=True, confirmed=rel in missing)
+            except Exception as exc: self.log("error", "sync_error", rel, detail=str(exc))
+
+    def _check_root(self):
+        """Surveille la racine (1 fois par seconde) ; journalise les transitions et relance la surveillance au retour."""
+        now = time.monotonic()
+        if now - self._root_checked < 1.0: return
+        self._root_checked = now
+        status = safety.check_root(self.config, self.state)
+        if status.ok != self.root_status.ok or status.reason != self.root_status.reason:
+            if status.ok:
+                self.log("warning", "root_recovered", result="ok", detail="le dossier partagé est de nouveau disponible")
+                self.watcher.close()
+                self.watcher = Watcher(self.config.root, self.config.excludes)
+                self.reconcile_requested = True
+            else:
+                self.log("error", "root_unavailable", result=status.reason, detail=status.message)
+        self.root_status = status
 
     def _record_conflict(self, rel, winner, loser, win_mtime, lose_mtime, saved_path):
         self.state.db.execute("INSERT INTO conflicts(ts,path,winner,loser,winner_mtime,loser_mtime,saved_path) VALUES(?,?,?,?,?,?,?)",
             (time.time(), rel, winner, loser, win_mtime, lose_mtime, saved_path)); self.state.db.commit()
         self.log("warning", "conflict", rel, result=winner, detail=f"conflit avec {loser}; version perdante conservée")
 
-    def _pull(self, peer_id, rel):
-        source = self.safe_path(rel)
-        old_digest = self.state.fingerprint(source, rel, self.config.max_hash_size_mb) if source.exists() or source.is_symlink() else None
+    def _fetch(self, peer_id, rel, expected=None):
+        """Télécharge `rel` depuis un pair dans `.dfr/tmp` et vérifie son SHA-256 avant toute mise en place."""
         temp = self.config.root / ".dfr" / "tmp" / rel
         temp.parent.mkdir(parents=True, exist_ok=True)
         target = self.config.peers[peer_id]
@@ -351,10 +693,19 @@ class DFRDaemon:
                f"{target}:{self.config.root.as_posix()}/{rel}", str(temp)]
         result = __import__("subprocess").run(cmd, capture_output=True, text=True, timeout=3600)
         if result.returncode: raise RuntimeError(result.stderr.strip() or "rsync pull en échec")
+        if expected and expected != "dir" and State.digest(temp) != expected:
+            temp.unlink()
+            raise RuntimeError("empreinte différente après transfert : le fichier sera redemandé")
+        return temp
+
+    def _pull(self, peer_id, rel, expected=None):
+        source = self.safe_path(rel)
+        old_digest = self.state.fingerprint(source, rel) if source.exists() or source.is_symlink() else None
+        temp = self._fetch(peer_id, rel, expected)
         source.parent.mkdir(parents=True, exist_ok=True)
         temp.replace(source)
-        stat = source.lstat(); digest = self.state.fingerprint(source, rel, self.config.max_hash_size_mb, force=True)
-        self._snapshot(source, rel); self.state.record_file(rel, stat.st_size, stat.st_mtime_ns, digest, synced=False)
+        stat = source.lstat(); digest = self.state.fingerprint(source, rel, force=True)
+        self._snapshot(source, rel); self.state.record_file(rel, stat.st_size, stat.st_mtime_ns, digest, synced=False, inode=stat.st_ino)
         previous_confirmed = self.confirmed_peers.pop(rel, set()) if old_digest != digest else set()
         for other_peer, batch in self.queued_pushes.items():
             if rel in batch: batch[rel] = (digest, stat.st_mtime_ns, stat.st_size, statmod.S_IMODE(stat.st_mode))
@@ -419,7 +770,7 @@ class DFRDaemon:
                 return
             self.pending[rel] = time.monotonic() + self.config.debounce_ms / 1000
             return
-        if kind in ("write", "attrib", "move_to", "symlink"):
+        if kind in ("write", "attrib", "move_to", "symlink", "create_dir"):
             self.pending[rel] = time.monotonic() + self.config.debounce_ms / 1000
 
     def _consume_remote_rename(self, old: str, new: str) -> bool:
@@ -468,7 +819,7 @@ class DFRDaemon:
             source.rename(destination)
             return
 
-    def _apply_remote_tombstone(self, peer_id: str, rel: str, tombstone: dict):
+    def _apply_remote_tombstone(self, peer_id: str, rel: str, tombstone: dict, confirmed: bool = False):
         path = self.safe_path(rel)
         mtime_ns = int(tombstone["mtime_ns"])
         node = str(tombstone["node"])
@@ -486,8 +837,10 @@ class DFRDaemon:
         if path.exists() or path.is_symlink():
             st = path.lstat()
             if statmod.S_ISDIR(st.st_mode) and not path.is_symlink():
-                # Directory tombstones are merged with their child tombstones below.
-                pass
+                # Un répertoire n'est supprimé que s'il est vide (ses fichiers ont leurs propres tombstones).
+                if any(os.scandir(path)):
+                    return
+                path.rmdir()
             elif st.st_mtime_ns > mtime_ns:
                 self.pending[rel] = time.monotonic()
                 return
@@ -509,31 +862,67 @@ class DFRDaemon:
             if other_peer == peer_id:
                 continue
             try:
-                result = self.transport.delete(other_peer, rel, mtime_ns, node)
+                result = self.transport.delete(other_peer, rel, mtime_ns, node, **self._confirm_kwargs())
                 if result.get("newer"):
                     self.pending[rel] = time.monotonic()
+                elif not result.get("held") and not result.get("not_empty"):
+                    self.state.ack_tombstone(rel, other_peer)
             except Exception as exc:
                 self._peer_error(other_peer, rel, exc)
+        self.state.ack_tombstone(rel, peer_id)
         self.log("info", "apply_delete", rel, peer_id, "ok", detail=f"tombstone de {node}")
 
     def reconcile(self):
-        if self.paused: return
+        if self.paused or not self.root_status.ok: return
         remote_indexes = {}
         remote_tombstones = {}
         for peer_id in self.config.peers:
             try:
                 snapshot = self.transport.list(peer_id)
                 self.retries.pop((peer_id, ""), None)
+                previous = self.state.db.execute("SELECT last_success FROM peers WHERE id=?", (peer_id,)).fetchone()
+                if safety.peer_is_stale(self.config, previous["last_success"] if previous else None):
+                    # Retour d'un pair absent depuis trop longtemps : ses fichiers inconnus iront « à revoir ».
+                    self.state.db.execute("UPDATE peers SET in_review=1 WHERE id=?", (peer_id,))
+                    self.log("warning", "peer_returned_stale", "", peer_id, "review",
+                             detail=f"{peer_id} revient après plus de {self.config.peer_stale_days} jours")
                 remote_indexes[peer_id] = {entry["path"]: entry for entry in snapshot.get("files", [])}
                 remote_tombstones[peer_id] = snapshot.get("tombstones", [])
-                self.state.db.execute("UPDATE peers SET online=1,last_error='',last_success=? WHERE id=?", (time.time(), peer_id))
+                self.state.db.execute("UPDATE peers SET online=1,last_error='',last_success=? WHERE id=?", (clock.now(), peer_id))
+                self.state.db.commit()
             except Exception as exc:
                 self._peer_error(peer_id, "", exc)
+        tomb_paths = {peer_id: {str(t["path"]) for t in tombs} for peer_id, tombs in remote_tombstones.items()}
+        # Suppressions demandées par les pairs : évaluées en un seul lot AVANT toute application.
+        held_by_peer = {}
+        for peer_id, tombstones in remote_tombstones.items():
+            try: held_by_peer[peer_id] = self._gate_remote_deletions(peer_id, tombstones)
+            except Exception as exc:
+                held_by_peer[peer_id] = {str(t["path"]) for t in tombstones}
+                self._peer_error(peer_id, "", exc)
+        self.held_paths = frozenset().union(*held_by_peer.values()) if held_by_peer else frozenset()
+        self.batch_gate_done = True
+        try:
+            self._reconcile_apply(remote_indexes, remote_tombstones, tomb_paths, held_by_peer)
+        finally:
+            self.held_paths, self.batch_gate_done = frozenset(), False
+
+    def _reconcile_apply(self, remote_indexes, remote_tombstones, tomb_paths, held_by_peer):
         local_paths = set()
         for base, dirs, files in os.walk(self.config.root, followlinks=False):
             link_dirs = [d for d in dirs if (Path(base) / d).is_symlink()]
             dirs[:] = [d for d in dirs if d != ".dfr" and d not in link_dirs]
             files.extend(link_dirs)
+            for name in dirs:
+                path = Path(base) / name
+                try:
+                    if any(fnmatch.fnmatch(name, pattern) for pattern in self.config.excludes): continue
+                    rel = path.relative_to(self.config.root).as_posix()
+                    local_paths.add(rel)
+                    peer_state = {pid: ("has" if rel in index else "tomb" if rel in tomb_paths.get(pid, ()) else "none")
+                                  for pid, index in remote_indexes.items()}
+                    self._sync_dir(rel, peer_state)
+                except Exception as exc: self.log("error", "reconcile_error", str(path), detail=str(exc))
             for name in files:
                 path = Path(base) / name
                 try:
@@ -541,33 +930,54 @@ class DFRDaemon:
                     if any(fnmatch.fnmatch(path.name, pattern) for pattern in self.config.excludes): continue
                     local_paths.add(rel); self._sync_path(rel)
                 except Exception as exc: self.log("error", "reconcile_error", str(path), detail=str(exc))
+        # Fichiers connus mais disparus du disque : suppression locale, soumise au garde-fou.
+        missing = []
         for row in self.state.db.execute("SELECT path FROM files").fetchall():
             rel = row["path"]
             if rel not in local_paths:
                 existing = self.config.root / rel
                 if existing.exists() or existing.is_symlink(): continue
-                try: self._sync_path(rel)
+                missing.append(rel)
+        missing.sort(key=lambda r: r.count("/"), reverse=True)
+        if missing and self._gate_local_deletions(missing):
+            for rel in missing:
+                try: self._sync_path(rel, confirmed=True)
                 except Exception as exc: self.log("error", "reconcile_delete_error", rel, detail=str(exc))
+        awaiting = {item["path"] for batch in safety.pending_batches(self.state) if batch["origin"] == "local"
+                    for item in batch["items"]}
         for peer_id, index in remote_indexes.items():
-            for rel, metadata in index.items():
+            review = self._peer_in_review(peer_id)
+            for rel, metadata in sorted(index.items()):
                 if rel in local_paths: continue
+                if rel in awaiting: continue  # suppression locale en attente : on ne retélécharge pas en douce
                 try:
                     self.safe_path(rel)
                     tomb = self.state.db.execute("SELECT mtime_ns,node FROM tombstones WHERE path=?", (rel,)).fetchone()
-                    if tomb and int(tomb[0]) >= int(metadata.get("mtime_ns", 0)):
+                    is_dir = metadata.get("type") == "dir"
+                    if tomb and (is_dir or int(tomb[0]) >= int(metadata.get("mtime_ns", 0))):
                         self.transport.delete(peer_id, rel, int(tomb["mtime_ns"]), tomb["node"])
+                    elif is_dir:
+                        if not review: self._pull_dir(peer_id, rel); local_paths.add(rel)
+                    elif review or self._review_open(peer_id, rel):
+                        self._review_file(peer_id, rel, metadata)
                     else:
-                        self._pull(peer_id, rel)
+                        self._pull(peer_id, rel, metadata.get("sha256"))
                         local_paths.add(rel)
                         self._sync_path(rel)
                         self.log("info", "bootstrap_receive", rel, peer_id, "ok")
                 except Exception as exc:
                     self._peer_error(peer_id, rel, exc)
+            if review:
+                self.state.db.execute("UPDATE peers SET in_review=0 WHERE id=?", (peer_id,)); self.state.db.commit()
         for peer_id, tombstones in remote_tombstones.items():
-            for tombstone in tombstones:
+            held = held_by_peer.get(peer_id, set())
+            for tombstone in sorted(tombstones, key=lambda t: str(t["path"]).count("/"), reverse=True):
                 try:
                     rel = str(tombstone["path"])
                     self.safe_path(rel)
+                    if rel in held: continue
+                    if self.state.db.execute("SELECT 1 FROM tombstones WHERE path=?", (rel,)).fetchone():
+                        self.state.ack_tombstone(rel, peer_id)
                     self._apply_remote_tombstone(peer_id, rel, tombstone)
                 except Exception as exc:
                     self._peer_error(peer_id, str(tombstone.get("path", "")), exc)
@@ -577,9 +987,13 @@ class DFRDaemon:
         self.log("info", "reconcile", result="completed")
 
     def _cleanup_retained_data(self):
-        cutoff = time.time() - self.config.trash_retention_days * 86400
-        log_cutoff = time.time() - self.config.log_retention_days * 86400
-        self.state.db.execute("DELETE FROM tombstones WHERE created<?", (cutoff,))
+        now = clock.now()
+        cutoff = now - self.config.trash_retention_days * 86400
+        log_cutoff = now - self.config.log_retention_days * 86400
+        # Un tombstone n'est purgé que si la rétention est écoulée ET si tous les pairs actifs l'ont acquitté.
+        for rel in safety.tombstones_to_purge(self.state, self.config, self.config.trash_retention_days):
+            self.state.db.execute("DELETE FROM tombstones WHERE path=?", (rel,))
+            self.state.db.execute("DELETE FROM tombstone_acks WHERE path=?", (rel,))
         self.state.db.execute("DELETE FROM operations WHERE ts<?", (log_cutoff,))
         self.state.db.commit()
         if self.config.trash_dir.exists():
@@ -605,32 +1019,37 @@ class DFRDaemon:
         signal.signal(signal.SIGINT, lambda *_: setattr(self, "running", False))
         signal.signal(signal.SIGHUP, lambda *_: setattr(self, "reload_requested", True))
         self.log("info", "startup", result="ok")
+        if not self.root_status.ok:
+            self.log("error", "root_unavailable", result=self.root_status.reason, detail=self.root_status.message)
         self.reconcile()
         next_reconcile = time.monotonic() + self.config.reconcile_interval_s
         while self.running:
+            self._check_root()
             if self.reload_requested:
                 self.reload_requested = False
                 try: self.reload_config()
                 except Exception as exc: self.log("error", "reload_error", detail=str(exc))
-            for kind, rel, cookie in self.watcher.read(): self._handle(kind, rel, cookie)
+            for kind, rel, cookie in self.watcher.read():
+                if self.root_status.ok: self._handle(kind, rel, cookie)
             now = time.monotonic()
             for cookie, (old_rel, moved_at) in list(self.move_from.items()):
                 if now - moved_at >= 0.5:
                     self.move_from.pop(cookie, None)
                     self.pending[old_rel] = now + self.config.debounce_ms / 1000
-            if not self.paused:
+            if not self.paused and self.root_status.ok:
+                due_paths = []
                 for rel, due in list(self.pending.items()):
                     if now >= due:
                         self.pending.pop(rel, None)
                         if not rel:
                             self.reconcile_requested = True
                             continue
-                        try: self._sync_path(rel, force_hash=True)
-                        except Exception as exc: self.log("error", "sync_error", rel, detail=str(exc))
+                        due_paths.append(rel)
+                self._process_due_paths(due_paths)
                 self.flush_transfers()
                 if now >= next_reconcile:
                     self.reconcile(); next_reconcile = now + self.config.reconcile_interval_s
-            if self.reconcile_requested and not self.paused:
+            if self.reconcile_requested and not self.paused and self.root_status.ok:
                 self.reconcile_requested = False
                 self.reconcile(); next_reconcile = now + self.config.reconcile_interval_s
             time.sleep(0.05)
