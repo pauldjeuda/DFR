@@ -97,9 +97,20 @@ RSS 66 / 59 / 68 Mio (contre 64 / 53 / 56 sans), CPU 2,4 / 2,6 / 3,0 % — **auc
 (non livré). Le RSS relevé 93 s après le début vient surtout de la rafale d'indexation initiale (la première passe coûte
 ≈ 20 s de CPU et se fait pendant la rafale), pas d'un passage de réconciliation.
 
+**Profil mémoire d'un vrai démon pendant la rafale de 10 000 fichiers** (`tracemalloc` temporaire, retiré ; `smaps` du processus) :
+* la donnée Python vivante est **faible : 1,3 à 3 Mio** (pic ≤ 3 Mio) ; ni les files `pending`/`queued_pushes` ni l'inventaire
+  ne sont en cause ;
+* `MALLOC_ARENA_MAX=2` : sans effet (65 / 54 / 55 Mio contre 64 / 53 / 56) ;
+* le RSS d'un démon **inclut ≈ 24 Mio de pages de bibliothèques partagées** (interpréteur Python, `cryptography`), communes
+  à tous les processus Python du système. Mémoire privée (anonyme) mesurée à 10 000 fichiers : node-a 41 Mio, node-b 30 Mio ;
+  PSS (part proportionnelle) : 48 et 36 Mio. node-a (qui indexe l'arbre d'origine) a un tas de ≈ 12 Mio, b ≈ 10 Mio.
+
+Conclusion : au sens **RSS**, le seuil de 50 Mo n'est pas tenu (53–65 Mio) ; au sens **mémoire privée/PSS** il est tenu sur
+b et c et frôlé sur a (PSS 48). Le texte du seuil (« < 50 Mo par démon ») ne dit pas quelle mesure : **ambiguïté d'exigence
+à trancher par le propriétaire**. Le test garde le RSS (mesure la plus sévère) ; aucun seuil ni mesure modifié.
+
 Reste à faire : élucider pourquoi les empreintes divergent encore après la convergence (un passage non rapide de 6 à 21 s de
-CPU tombe dans la fenêtre) ; réduire l'empreinte mémoire de la rafale initiale (files `pending`/`queued_pushes`, threads) —
-à profiler avec `tracemalloc` dans un vrai démon avant toute modification.
+CPU tombe dans la fenêtre).
 
 ## Lecture honnête et correctifs proposés (non implémentés dans C7)
 
