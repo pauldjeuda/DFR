@@ -1,10 +1,12 @@
 #!/bin/sh
 set -e
 if [ "$1" = purge ]; then
+  # Le dossier partagé /srv/dfr/data (les fichiers de l'utilisateur) n'est JAMAIS supprimé par le paquet.
   rm -rf /var/lib/dfr /var/log/dfr
-  if getent passwd dfr >/dev/null; then deluser --system dfr || true; fi
-  if getent group dfr >/dev/null; then delgroup --system dfr || true; fi
+  rm -f /etc/dfr/dfr.conf
+  rmdir /etc/dfr 2>/dev/null || true
+  if getent passwd dfr >/dev/null; then deluser --system dfr >/dev/null 2>&1 || true; fi
+  if getent group dfr >/dev/null; then delgroup --system dfr >/dev/null 2>&1 || true; fi
 fi
 #DEBHELPER#
-deb-systemd-invoke daemon-reload || true
 exit 0

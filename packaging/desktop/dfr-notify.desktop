@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Notifications DFR
+Comment=Vous prévient si DFR a besoin de votre attention
+Exec=dfr-notify
+Icon=dfr
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true
+Categories=Utility;

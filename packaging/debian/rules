@@ -6,13 +6,21 @@ override_dh_auto_install:
 	install -D -m 0755 scripts/dfrd debian/dfr/usr/sbin/dfrd
 	install -D -m 0755 scripts/dfr-ctl debian/dfr/usr/bin/dfr-ctl
 	install -D -m 0755 scripts/dfr-web debian/dfr/usr/bin/dfr-web
+	install -D -m 0755 scripts/dfr-open debian/dfr/usr/bin/dfr-open
+	install -D -m 0755 scripts/dfr-notify debian/dfr/usr/bin/dfr-notify
 	install -d -m 0755 debian/dfr/usr/lib/python3/dist-packages/dfr
 	cp -a dfr/*.py dfr/net dfr/templates dfr/static debian/dfr/usr/lib/python3/dist-packages/dfr/
-	install -D -m 0644 config/dfr.conf.example debian/dfr/etc/dfr/dfr.conf
+	find debian/dfr/usr/lib/python3/dist-packages/dfr -name __pycache__ -prune -exec rm -rf {} +
+	install -D -m 0644 packaging/dfr.conf.default debian/dfr/usr/share/dfr/dfr.conf.default
+	install -D -m 0644 config/dfr.conf.example debian/dfr/usr/share/doc/dfr/dfr.conf.example
+	install -D -m 0644 packaging/desktop/dfr.desktop debian/dfr/usr/share/applications/dfr.desktop
+	install -D -m 0644 packaging/desktop/dfr-notify.desktop debian/dfr/etc/xdg/autostart/dfr-notify.desktop
+	install -D -m 0644 design/icones/dfr.svg debian/dfr/usr/share/icons/hicolor/scalable/apps/dfr.svg
 
 override_dh_auto_test:
 	:
 
+# Le service démarre et s'active dès l'installation : le produit doit fonctionner sans aucune commande.
 override_dh_installsystemd:
-	dh_installsystemd --no-start --no-enable
-	dh_installsystemd --no-start --no-enable --name=dfr-web
+	dh_installsystemd --name=dfr
+	dh_installsystemd --name=dfr-web

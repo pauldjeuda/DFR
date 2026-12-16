@@ -1,7 +1,7 @@
 # Rapport de préparation à la production — DFR (état d'avancement)
 
-**Ce rapport est volontairement honnête : la mission complète (C0 à C8) n'est PAS terminée.** Cinq chantiers sur neuf
-sont livrés et prouvés (C0 à C4). Les quatre autres (C5 à C8) ne sont pas commencés. DFR n'est donc **pas** encore
+**Ce rapport est volontairement honnête : la mission complète (C0 à C8) n'est PAS terminée.** Six chantiers sur neuf
+sont livrés et prouvés (C0 à C5). Les trois autres (C6 à C8) ne sont pas commencés. DFR n'est donc **pas** encore
 « installable en un seul `.deb` par un non-initié » : le produit fini décrit dans la mission n'existe pas à ce jour.
 
 ## 1. Chantiers → PR → état → preuves
@@ -13,7 +13,7 @@ sont livrés et prouvés (C0 à C4). Les quatre autres (C5 à C8) ne sont pas co
 | C2 Vecteurs de versions | [#3](https://github.com/pauldjeuda/DFR/pull/3) (base : #2) | **Livré** (idem) | 298 tests, dont 200 graines de convergence 2–5 nœuds, horloges ±1 h |
 | C3 Transport TLS mutuel | [#4](https://github.com/pauldjeuda/DFR/pull/4) (base : #3) | **Livré** (unitaire + 3 nœuds réels en processus sur TLS ; conteneurs non vérifiés) | 350 tests (Python 3.10/3.12/3.13), `docs/performance.md`, `docs/protocole-reseau.md` ; SSH/rsync supprimés |
 | C4 Découverte et appairage | [#5](https://github.com/pauldjeuda/DFR/pull/5) (base : #4) | **Livré** (unitaire + 2 vrais démons ; réseau multicast réel non vérifié) | 369 tests ; SPAKE2 P-256, `docs/protocole-reseau.md` |
-| C5 Installation zéro configuration | — | **Non commencé** | — |
+| C5 Installation zéro configuration | [#6](https://github.com/pauldjeuda/DFR/pull/6) (base : #5) | **Livré** (paquet construit, installé, réinstallé et purgé pour de vrai sur Ubuntu 24.04 ; sans systemd actif) | `docs/architecture-decisions.md` (C5) |
 | C6 Interface web (14 écrans) et API | — | **Non commencé** | — |
 | C7 Qualification pannes/charge/distributions | — | **Non commencé** (Docker indisponible dans l'environnement de travail) | — |
 | C8 Conformité, documentation, release | — | **Non commencé** (licence non fournie) | — |
@@ -29,7 +29,8 @@ Voir `docs/exigences-trace.md` (maintenu au fil des chantiers). Résumé :
 | F6 (conflits, perdant conservé), F9 (intégrité SHA-256) | **Couverts par des tests unitaires/simulation** |
 | F1, F2, F4, F5, F7, F11, F12, F14, F15 | Partiellement couverts (tests existants de v0.1.0 + simulation) |
 | F3 (delta), F8 (clés SSH → TLS) | **Couverts** (C3) : ≈ 1,0 Mio transféré pour 1 Gio avec 1 Mio modifié ; TLS mutuel testé en négatif |
-| F10 (systemd), F13 (alertes) | **Non traités** (C5, C6/C7) |
+| F10 (systemd) | Configuré (`Restart=always`), **non éprouvé** (aucun systemd actif ici ; C7) |
+| F13 (alertes) | Notifications de bureau livrées (C5) ; écran d'alertes en C6 |
 | Latence < 2 s / < 5 s, CPU < 2 %, mémoire < 50 Mo à 10 000 fichiers | **Non mesurés** (C7). Aucun seuil n'a été modifié. |
 | Couverture | 52 % au départ → **80 %** global (`dfr/net` 87–100 %, `transport.py` 92 %, `daemon.py` ≈ 67 %) (cible du projet : ≥ 85 % hors `webserver.py` : **non atteinte**, surtout `daemon.py`, `watcher.py`, `service.py`) |
 
@@ -97,7 +98,7 @@ suivent le format prévu pour `GET /api/status` et `GET /api/safety` (C6), afin 
 ## 7. Prochaines étapes recommandées (ordre de travail)
 
 1. ~~C3~~ livré.
-2. ~~C4~~ livré, puis **C5** (paquet sans configuration, groupe `dfr`, lanceur).
+2. ~~C4~~ et ~~C5~~ livrés.
 3. **C6** (API + 14 écrans) : sans lui, les garde-fous C1 ne sont pas utilisables par un non-initié.
 4. **C7** (qualification sur Docker/VM), puis **C8** (licence, guide utilisateur, `CHANGELOG`, version 0.2.0).
 
@@ -114,3 +115,15 @@ testé qu'en unicast sur boucle locale (le sandbox n'a pas de second hôte) ; le
 délais. Un client qui envoie du bruit sur le port d'appairage peut consommer les 5 essais (déni de service local
 limité à 5 minutes). Le code est visible de qui voit l'écran de la machine hôte : c'est voulu.
 5. [#5 — C4 : découverte et appairage](https://github.com/pauldjeuda/DFR/pull/5) (base : C3)
+
+**C5 — ce qui a réellement été exécuté / non vérifié** : le `.deb` a été construit, `lintian` lancé (seule erreur : `no-copyright-file`,
+attendu tant que la licence n'est pas choisie ; avertissements de pages de manuel, C8), puis **installé, réinstallé avec
+configuration modifiée, et purgé** dans le conteneur de travail (Ubuntu 24.04) : compte `nologin`, groupe, droits `2775`,
+configuration créée puis conservée, comptes humains ajoutés au groupe, fichier utilisateur conservé après purge. Le démon a été
+lancé à la main sous le compte `dfr` (socket, certificats, appairage ouvert). **Non vérifié** : démarrage/redémarrage réels
+par systemd, `systemd-analyze security` (pas de systemd en cours d'exécution ; seule `systemd-analyze verify` a été utilisée),
+double-clic dans un gestionnaire de paquets graphique, `dfr-open`/`dfr-notify` dans une vraie session de bureau, Debian 12/13 et
+Ubuntu 22.04, mise à niveau depuis une vraie v0.1.0 (état SSH). Limite : un compte créé après l'installation n'est pas dans le
+groupe `dfr`. Le seul fichier dont la présence n'est pas testée par la CI est la purge avec le service en cours d'exécution
+(le compte n'est alors pas supprimé : `prerm` arrête normalement le service sous systemd).
+6. [#6 — C5 : paquet sans configuration](https://github.com/pauldjeuda/DFR/pull/6) (base : C4)

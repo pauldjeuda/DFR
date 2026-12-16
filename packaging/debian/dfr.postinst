@@ -1,16 +1,42 @@
 #!/bin/sh
+# Installation sans question : aucune saisie, aucun mot de passe, aucun fichier à modifier à la main.
 set -e
+
 case "$1" in
   configure)
+    # Compte système et groupe : le groupe « dfr » donne accès au dossier partagé et au socket de contrôle.
     if ! getent group dfr >/dev/null; then addgroup --system dfr; fi
     if ! id dfr >/dev/null 2>&1; then
       adduser --system --ingroup dfr --home /var/lib/dfr --no-create-home --shell /usr/sbin/nologin dfr
     else
       usermod --shell /usr/sbin/nologin dfr
     fi
-    install -d -o dfr -g dfr -m 0750 /var/lib/dfr /var/lib/dfr/tls /var/lib/dfr/tls/peers /var/log/dfr /srv/dfr/data
-    chown dfr:dfr /etc/dfr/dfr.conf
+
+    # Dossier de l'état interne (privé) et dossier partagé (jamais vidé ni supprimé par le paquet).
+    install -d -o dfr -g dfr -m 0750 /var/lib/dfr /var/lib/dfr/tls /var/lib/dfr/tls/peers /var/log/dfr
+    install -d -o dfr -g dfr -m 2775 /srv/dfr /srv/dfr/data
+    # Une mise à niveau ne touche pas aux droits d'un dossier partagé déjà rempli (seul le dossier racine est ajusté).
+    chmod 2775 /srv/dfr/data
+
+    # Configuration par défaut : créée seulement si elle n'existe pas (une configuration existante est conservée).
+    if [ ! -f /etc/dfr/dfr.conf ]; then
+      node_id=$(hostname -s 2>/dev/null | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9._\n-' '-' | cut -c1-40)
+      [ -n "$node_id" ] || node_id="dfr-$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')"
+      mkdir -p /etc/dfr
+      sed "s/@NODE_ID@/${node_id}/" /usr/share/dfr/dfr.conf.default > /etc/dfr/dfr.conf
+    fi
+    chown dfr:dfr /etc/dfr /etc/dfr/dfr.conf
+    chmod 0750 /etc/dfr
     chmod 0640 /etc/dfr/dfr.conf
+
+    # Les personnes qui utilisent l'ordinateur (comptes humains) rejoignent le groupe « dfr » ;
+    # c'est pris en compte à leur prochaine ouverture de session (dfr-open le leur explique).
+    getent passwd | while IFS=: read -r name _ uid _ _ home shell; do
+      if [ "$uid" -ge 1000 ] && [ "$uid" -lt 60000 ] && [ -d "$home" ]; then
+        case "$shell" in */nologin|*/false|"") continue ;; esac
+        adduser "$name" dfr >/dev/null 2>&1 || true
+      fi
+    done
     #DEBHELPER#
     if [ -n "${2:-}" ]; then
       deb-systemd-invoke try-restart dfr.service dfr-web.service >/dev/null || true
