@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=DFR
+GenericName=Synchronisation de dossier
+Comment=Garder le dossier DFR identique sur vos ordinateurs
+Comment[fr]=Garder le dossier DFR identique sur vos ordinateurs
+Exec=dfr-open
+Icon=dfr
+Terminal=false
+Categories=Utility;FileTools;
+Keywords=synchronisation;sauvegarde;fichiers;
+StartupNotify=true
+Actions=Folder;
+
+[Desktop Action Folder]
+Name=Ouvrir le dossier DFR
+Exec=dfr-open --dossier

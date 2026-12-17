@@ -8,7 +8,8 @@ Rules-Requires-Root: no
 
 Package: dfr
 Architecture: all
-Depends: ${python3:Depends}, ${misc:Depends}, adduser, passwd, logrotate, python3-flask, python3-cryptography, gunicorn
+Depends: ${python3:Depends}, ${misc:Depends}, python3 (>= 3.10), adduser, passwd, logrotate, python3-flask, python3-cryptography, gunicorn
+Recommends: libnotify-bin, xdg-utils
 Description: Distributed File Replicator
  Réplication pair-à-pair de fichiers pour des nœuds Debian, avec
  supervision locale et transport TLS 1.3 à authentification mutuelle.

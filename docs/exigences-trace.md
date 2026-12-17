@@ -16,10 +16,10 @@ consignées dans `docs/performance.md` (chantiers C3 et C7).
 | F7 | Journalisation de toutes les opérations | M | C6 | `tests/unit/test_web.py` (filtres/export) ; C1 journalise `safety_pending`, `root_unavailable`, `review_needed` | Partiel |
 | F8 | Authentification par clés, utilisateur dédié | M | C3/C4 | remplacé par TLS 1.3 mutuel : `tests/unit/test_net.py` (pair inconnu, certificat expiré, identité changée, chemins) ; shell `dfr` = `nologin` | Couvert (unitaire) ; appairage par code en C4 |
 | F9 | Intégrité après réplication | M | C1 | `test_300_mib_file_is_fully_hashed_without_meta_fallback`, `test_hash_is_streamed_not_loaded_in_memory`, `test_corrupted_transfer_is_rejected_before_it_reaches_the_root` | Couvert (unitaire) |
-| F10 | Redémarrage automatique systemd | M | C5/C7 | scénario 9 de C7 | À faire |
+| F10 | Redémarrage automatique systemd | M | C5/C7 | `Restart=always` (`test_units_are_hardened_and_restart_automatically`) ; coupure réelle (`kill -9`) en C7 | Configuré, non éprouvé |
 | F11 | Interface web : état, logs, pause/reprise, resync | M | C6 | `tests/unit/test_web.py` | Partiel |
-| F12 | Installation par `.deb` | S | C5 | CI job `package` (Debian 12) | Partiel |
-| F13 | Alertes en cas d'échec | S | C5/C6 | — | À faire |
+| F12 | Installation par `.deb` | S | C5 | installation, réinstallation et purge réellement exécutées sur Ubuntu 24.04 (sandbox) ; CI `package` mise à jour | Couvert (1 distribution) |
+| F13 | Alertes en cas d'échec | S | C5/C6 | `dfr-notify` : `tests/unit/test_c5_packaging.py` (notifications) ; écran d'alertes en C6 | Partiel |
 | F14 | Export CSV/JSON, filtres | S | C6 | `tests/unit/test_web.py` | Couvert |
 | F15 | Configuration depuis l'interface | C | C6 | `tests/unit/test_web.py` (pairs/fichiers) | Partiel |
 

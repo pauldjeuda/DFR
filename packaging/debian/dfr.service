@@ -1,7 +1,9 @@
 [Unit]
-Description=Distributed File Replicator daemon
+Description=DFR - synchronisation du dossier partagé
+Documentation=file:///usr/share/doc/dfr/
 After=network-online.target
 Wants=network-online.target
+ConditionPathExists=/etc/dfr/dfr.conf
 
 [Service]
 Type=simple
@@ -10,13 +12,32 @@ Group=dfr
 RuntimeDirectory=dfr
 RuntimeDirectoryMode=0770
 ExecStart=/usr/sbin/dfrd --config /etc/dfr/dfr.conf
-Restart=on-failure
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=always
 RestartSec=3
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
-ReadWritePaths=/srv/dfr /var/lib/dfr /var/log/dfr /run/dfr
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+UMask=0002
+ReadWritePaths=/srv/dfr /var/lib/dfr /var/log/dfr
 
 [Install]
 WantedBy=multi-user.target

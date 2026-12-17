@@ -20,17 +20,20 @@ sudo apt-get install -y debhelper dh-python python3-all python3-flask python3-cr
 scripts/build-deb.sh
 ```
 
-Le `.deb` est créé dans `build/`. Installer sur chaque nœud :
+Le `.deb` est créé dans `build/`. **Installation (double-clic sur le fichier, ou en ligne de commande)** :
 
 ```sh
 sudo apt install ./build/dfr_0.1.0_all.deb
-sudo nano /etc/dfr/dfr.conf
-sudo dfrd --check --config /etc/dfr/dfr.conf
-sudo systemctl enable --now dfr dfr-web
-sudo systemctl status dfr dfr-web
 ```
 
-Le paquet crée l'utilisateur système `dfr` et les dossiers d'état/journal ; l'identité TLS du nœud est créée au premier démarrage. Les services restent désactivés jusqu'à la configuration. Modifiez `/etc/dfr/dfr.conf` sur chaque nœud : choisissez un identifiant distinct et la même racine. Déclarez tous les pairs dans `[peers]`, puis échangez les certificats : `sudo -u dfr dfr-ctl identity` sur chaque nœud, copiez le fichier `node.crt` de chaque pair et enregistrez-le avec `sudo -u dfr dfr-ctl trust node-b node-b.crt` (l'appairage par code à 6 chiffres arrive au chantier C4). Ouvrez le port TCP 7420 entre les nœuds, puis activez les services. Si tu choisis une racine hors de `/srv/dfr`, ajoute-la à `ReadWritePaths` dans les unités systemd.
+Aucune autre étape : le paquet crée le compte système `dfr` (sans connexion possible), la configuration (`/etc/dfr/dfr.conf`,
+conservée aux mises à jour), le dossier partagé `/srv/dfr/data` (droits `2775`, groupe `dfr`), démarre et active les services
+(redémarrage automatique en cas d'arrêt) et ajoute les comptes humains au groupe `dfr`. Chaque personne retrouve
+l'application **DFR** dans le menu des applications (elle crée le raccourci `~/DFR`, puis ouvre l'interface sur
+`http://127.0.0.1:8080/`, jamais accessible depuis le réseau). Une session déjà ouverte doit être fermée puis rouverte une
+fois pour que l'appartenance au groupe `dfr` soit prise en compte ; l'application l'explique en français. Les notifications
+(`dfr-notify`) démarrent avec la session. Appairage entre ordinateurs : `docs/protocole-reseau.md` (code à 6 chiffres).
+La désinstallation avec purge **ne supprime jamais** `/srv/dfr/data`.
 
 Avant le premier démarrage, faites une sauvegarde indépendante des répertoires concernés : la réplication propage les suppressions. Synchronisez les horloges avec chrony. Vérifiez que le compte `dfr` possède la racine et que les pairs utilisent la même racine, par exemple `/srv/dfr/data`. Pour les grandes arborescences, réglez `fs.inotify.max_user_watches` à au moins `524288` (par exemple `sudo sysctl -w fs.inotify.max_user_watches=524288`).
 
