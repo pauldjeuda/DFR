@@ -1,3 +1,5 @@
+> **Obsolète depuis C3** : ces scénarios ciblent l'ancien transport SSH/rsync et doivent être réécrits pour le transport TLS (chantier C7). Ils ne sont plus exécutés.
+
 # Validation d'intégration sur Debian 12
 
 Cette suite lance le paquet dans un maillage de trois conteneurs Debian 12 et

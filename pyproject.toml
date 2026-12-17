@@ -7,7 +7,7 @@ name = "dfr"
 version = "0.1.0"
 description = "Distributed File Replicator for Debian nodes"
 requires-python = ">=3.10"
-dependencies = ["Flask>=2.0", "gunicorn>=20"]
+dependencies = ["Flask>=2.0", "gunicorn>=20", "cryptography>=3.4"]
 
 [project.optional-dependencies]
 test = ["pytest>=7", "pytest-cov>=5", "ruff>=0.4"]

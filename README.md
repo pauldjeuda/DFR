@@ -5,7 +5,7 @@ DFR réplique un répertoire entre 2 à 5 nœuds Debian 12 en maillage, sans ser
 ## Architecture
 
 - Démon Python 3.10+ : inotify récursif via libc, file d'événements avec debounce, index SQLite et réconciliation périodique.
-- Transport : rsync sur SSH avec clés ed25519 ; le script `ssh-gate` limite les commandes distantes et les chemins à la racine configurée.
+- Transport : TLS 1.3 à authentification mutuelle (certificat par nœud, identité = empreinte SHA-256), transfert différentiel par blocs, reprise et vérification SHA-256 ; voir `docs/protocole-reseau.md`.
 - Cohérence : tombstones, corbeille, copies de conflits, règle LWW sur mtime et départage déterministe par identifiant de nœud.
 - Contrôle : socket Unix JSON local, `dfr-ctl`, API Flask et interface française.
 - Web : écoute locale uniquement par défaut sur `127.0.0.1:8080`.
@@ -16,7 +16,7 @@ Sur Debian 12, installer les outils de construction puis générer le paquet :
 
 ```sh
 sudo apt-get update
-sudo apt-get install -y debhelper dh-python python3-all python3-flask gunicorn rsync openssh-client openssh-server
+sudo apt-get install -y debhelper dh-python python3-all python3-flask python3-cryptography gunicorn
 scripts/build-deb.sh
 ```
 
@@ -30,7 +30,7 @@ sudo systemctl enable --now dfr dfr-web
 sudo systemctl status dfr dfr-web
 ```
 
-Le paquet crée l'utilisateur système `dfr`, sa clé ed25519 et les dossiers d'état/journal. Les services restent désactivés jusqu'à la configuration. Modifiez `/etc/dfr/dfr.conf` sur chaque nœud : choisissez un identifiant distinct et la même racine. Déclarez tous les pairs dans `[peers]`, puis ajoutez les clés DFR sur les pairs avec un compte administrateur (la première connexion SSH demande de vérifier l'empreinte de l'hôte) : `sudo dfr-setup-ssh admin@node-b admin@node-c`. Une fois les clés configurées sur chaque nœud, activez les services. Si tu choisis une racine hors de `/srv/dfr`, ajoute-la à `ReadWritePaths` dans les unités systemd.
+Le paquet crée l'utilisateur système `dfr` et les dossiers d'état/journal ; l'identité TLS du nœud est créée au premier démarrage. Les services restent désactivés jusqu'à la configuration. Modifiez `/etc/dfr/dfr.conf` sur chaque nœud : choisissez un identifiant distinct et la même racine. Déclarez tous les pairs dans `[peers]`, puis échangez les certificats : `sudo -u dfr dfr-ctl identity` sur chaque nœud, copiez le fichier `node.crt` de chaque pair et enregistrez-le avec `sudo -u dfr dfr-ctl trust node-b node-b.crt` (l'appairage par code à 6 chiffres arrive au chantier C4). Ouvrez le port TCP 7420 entre les nœuds, puis activez les services. Si tu choisis une racine hors de `/srv/dfr`, ajoute-la à `ReadWritePaths` dans les unités systemd.
 
 Avant le premier démarrage, faites une sauvegarde indépendante des répertoires concernés : la réplication propage les suppressions. Synchronisez les horloges avec chrony. Vérifiez que le compte `dfr` possède la racine et que les pairs utilisent la même racine, par exemple `/srv/dfr/data`. Pour les grandes arborescences, réglez `fs.inotify.max_user_watches` à au moins `524288` (par exemple `sudo sysctl -w fs.inotify.max_user_watches=524288`).
 
@@ -63,7 +63,7 @@ bash tests/integration/run-docker.sh
 
 Voir [la matrice de qualification](docs/ci-validation.md), [les scénarios d'intégration](tests/integration/README.md) et [la feuille de route](docs/roadmap.md).
 
-La pipeline GitHub Actions s'exécute sur chaque push, pull request et déclenchement manuel. Elle compile le Python, exécute les tests unitaires et les linters, construit et installe le `.deb` sur Debian 12, puis publie un artefact téléchargeable pendant 30 jours. Un tag de version publie le paquet dans GitHub Releases après le succès du build. La CI teste notamment la forme de commande rsync Debian 13 et son acceptation par `ssh-gate`; le maillage de trois nœuds reste disponible pour les essais manuels. Voir la [matrice](docs/ci-validation.md) pour les scénarios qui restent à qualifier.
+La pipeline GitHub Actions s'exécute sur chaque push, pull request et déclenchement manuel. Elle compile le Python, exécute les tests unitaires et les linters, construit et installe le `.deb` sur Debian 12, puis publie un artefact téléchargeable pendant 30 jours. Un tag de version publie le paquet dans GitHub Releases après le succès du build. La CI exécute notamment le transport TLS réel sur trois nœuds en processus ; le maillage Docker reste à reprendre (C7). Voir la [matrice](docs/ci-validation.md) pour les scénarios qui restent à qualifier.
 
 ## Publier une release
 

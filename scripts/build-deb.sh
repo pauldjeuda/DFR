@@ -11,6 +11,6 @@ tar -xf "$ARCHIVE" -C "$BUILD_DIR"
 rm -f "$ARCHIVE"
 cp -a "$ROOT/packaging/debian" "$BUILD_DIR/debian"
 chmod 0755 "$BUILD_DIR/debian/rules" "$BUILD_DIR/debian/dfr.postinst" "$BUILD_DIR/debian/dfr.prerm" "$BUILD_DIR/debian/dfr.postrm"
-chmod 0755 "$BUILD_DIR/scripts/"*.sh "$BUILD_DIR/scripts/dfrd" "$BUILD_DIR/scripts/dfr-ctl" "$BUILD_DIR/scripts/dfr-web" "$BUILD_DIR/scripts/ssh-gate"
+chmod 0755 "$BUILD_DIR/scripts/"*.sh "$BUILD_DIR/scripts/dfrd" "$BUILD_DIR/scripts/dfr-ctl" "$BUILD_DIR/scripts/dfr-web"
 cd "$BUILD_DIR"
 dpkg-buildpackage -us -uc -b

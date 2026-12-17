@@ -3,19 +3,20 @@
 The CI runs unit tests and lint, builds and installs the Debian 12 package, and
 uploads the `.deb` as an artifact. A tagged GitHub Release follows the package
 job. The three-node container suite is available for manual runs on Linux; it
-is not a required CI job. Unit coverage includes the Debian 13 rsync server
-command shape and verifies that `ssh-gate` accepts it.
+is not a required CI job (it still targets the removed SSH transport and must be
+rewritten for the TLS transport in chantier C7). Unit tests exercise the real TLS
+transport on loopback with three in-process nodes.
 
 ## Requirement coverage
 
 | Dossier requirement | Automated gate | Coverage status |
 |---|---|---|
 | F1-F2: detect and replicate file changes | Three-node Bats suite: create, modify, delete, rename, 1,000-file burst | Available for manual Docker run |
-| F3: rsync delta for large files | 1 GiB sparse file, 1 MiB edit, actual rsync byte counter checked below 20 MiB | Available for manual stress run |
+| F3: block delta for large files | `tests/perf/bench_transport.py`: 1 GiB, 1 MiB edit, ≈1 MiB transferred (see `docs/performance.md`); unit tests on 20 MiB files | Covered |
 | F4-F5: multi-master, push and reconciliation | Three-node writes and offline peer reconnect | Available for manual Docker run |
 | F6: LWW, deterministic ties, preserve loser | Concurrent edits with ordered and equal mtimes; conflict row and saved copy checked | Available for manual Docker run |
 | F7: operation history | Database-backed log/filter/export unit and API tests | Unit/API coverage; not every daemon action is asserted |
-| F8: SSH key access and least privilege | Package checks restricted account shell; unit test confirms the Debian 13 rsync command with `--partial-dir .dfr/tmp` reaches `ssh-gate`; traversal is rejected in the manual cluster suite | Unit test runs in CI; full SSH flow is manual |
+| F8: mutual-TLS access and least privilege | `tests/unit/test_net.py`: unknown/expired/changed certificates, TLS < 1.3, traversal and `.dfr/` refused; system account shell is `nologin` | Unit tests run in CI |
 | F9: integrity after replication | SHA-256 checked in the manual cluster suite | Large-file corruption/retry campaign remains open |
 | F10: systemd restart | Installed unit is checked for `Restart=on-failure`; live restart is a manual VM test | Restart-after-crash is not exercised by CI |
 | F11: web status and controls | API checks local status, fresh SSH peer probes, pause/resume, resync, logs and exports | Unit/API coverage; browser workflow is not end-to-end tested |
