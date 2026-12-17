@@ -13,9 +13,8 @@ import stat
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
-from urllib.parse import urlsplit
 
-from flask import Flask, Response, jsonify, render_template, request, send_file
+from flask import Flask, Response, jsonify, request, send_file
 
 from .config import Config
 
@@ -106,8 +105,8 @@ def create_app(config_path="/etc/dfr/dfr.conf"):
                 raise ValueError("identifiant de pair invalide (minuscules, chiffres, point, tiret ou souligné)")
             if peer_id == config.node_id:
                 raise ValueError("le nœud local ne peut pas être déclaré comme son propre pair")
-            if not isinstance(target, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+@(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:]+\])", target):
-                raise ValueError("cible invalide : utilisez utilisateur@hôte")
+            if not isinstance(target, str) or not re.fullmatch(r"(?:[A-Za-z0-9_.-]+@)?(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:]+\])(?::[0-9]{1,5})?", target):
+                raise ValueError("cible invalide : utilisez hôte ou hôte:port")
             if peer_id in peers:
                 raise ValueError("identifiant de pair en double")
             peers[peer_id] = target
@@ -135,30 +134,14 @@ def create_app(config_path="/etc/dfr/dfr.conf"):
             raise
         return [{"id": peer_id, "target": target} for peer_id, target in sorted(peers.items())]
 
-    @app.before_request
-    def protect_local_actions():
-        if request.method not in {"POST", "PUT", "PATCH", "DELETE"}:
-            return None
-        if request.headers.get("Sec-Fetch-Site", "").lower() == "cross-site":
-            return jsonify({"error": "requête intersite refusée"}), 403
-        origin = request.headers.get("Origin")
-        if origin:
-            parsed = urlsplit(origin)
-            if parsed.scheme not in {"http", "https"} or parsed.netloc.casefold() != request.host.casefold():
-                return jsonify({"error": "origine non autorisée"}), 403
-        return None
+    from . import webapi
+    webapi.register(app, config, config_file, lambda: control)
 
     @app.after_request
     def audit_request(response):
         try: control(config,"audit",{"path":request.path,"status":response.status_code})
         except OSError: pass
         return response
-
-    @app.get("/")
-    def index(): return render_template("index.html")
-
-    @app.get("/api/status")
-    def status(): return jsonify(control(config,"status"))
 
     @app.get("/api/nodes")
     def nodes(): return jsonify(control(config,"peers"))

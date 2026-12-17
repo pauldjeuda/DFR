@@ -1,0 +1,10 @@
+{% extends "_wizard.html" %}{% block title %}Cet appareil{% endblock %}
+{% block wizard %}
+<h1 style="font-size:24px">Cet ordinateur et son dossier</h1><p class="small" style="margin:6px 0 18px">Les fichiers du dossier partagé seront identiques sur tous vos appareils.</p>
+<form id="form" class="stack" novalidate>
+<div class="field"><label for="computer">Nom de cet ordinateur</label><input type="text" id="computer" maxlength="60" required></div>
+<div class="notice ok">{{ icon("folder") }}<div><h2>Dossier partagé</h2><p id="root" style="word-break:break-all"></p><p class="small" id="root-hint">C’est le dossier prévu par défaut. Vous pourrez le changer dans Paramètres tant qu’il est vide.</p></div></div>
+<div id="chooser"></div>
+<div id="err" role="alert" class="danger-t"></div>
+<div class="row"><a class="btn sec lg" href="/bienvenue">Retour</a><button class="btn lg" type="submit" style="flex:1">Continuer {{ icon("arrow","sm") }}</button></div></form>
+{% endblock %}

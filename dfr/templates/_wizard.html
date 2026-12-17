@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="wiz">
+<section class="sage hero" aria-label="Présentation">
+  <div class="row" style="align-items:center;flex-wrap:nowrap"><span class="logo" style="width:46px;height:46px;border-radius:50%;background:#fff;display:grid;place-items:center">{{ icon("sync") }}</span><span class="digits" style="font-size:26px">DFR</span></div>
+  <div class="gauge" aria-hidden="true"><svg viewBox="0 0 300 300"><circle cx="150" cy="150" r="143" fill="none" stroke="#2F5B45" stroke-width="2.4" stroke-linecap="round" stroke-dasharray=".1 7.4"/></svg><div class="disc"><span class="pct digits">100<small>%</small></span><span class="small">À jour</span></div></div>
+  <div><h1>Vos fichiers, sur tous vos appareils.</h1><p style="margin-top:18px;max-width:440px;font-size:16px">Installez DFR, reliez vos ordinateurs sur le même réseau, et vos dossiers restent identiques partout, sans compte en ligne et sans Internet.</p></div>
+  <div class="pills"><span class="chip">{{ icon("check","sm") }} Données chiffrées</span><span class="chip">{{ icon("check","sm") }} Aucun serveur central</span><span class="chip">{{ icon("check","sm") }} Versions conservées</span></div>
+</section>
+<main class="formside" id="contenu" tabindex="-1"><div class="formcard">
+<ol class="steps" aria-label="Étapes de configuration">
+ {% for n, label in [(1,"Profil"),(2,"Cet appareil"),(3,"Appareils")] %}<li {% if n == step %}aria-current="step"{% endif %}><b>{{ n }}</b> {{ label }}</li>{% endfor %}</ol>
+{% block wizard %}{% endblock %}
+</div></main></div>
+{% endblock %}

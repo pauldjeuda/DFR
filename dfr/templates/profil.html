@@ -1,0 +1,13 @@
+{% extends "base.html" %}{% block title %}Mon profil{% endblock %}
+{% block content %}
+<div class="head"><div><h1>Mon profil</h1><p class="small">Ce nom apparaît dans l’historique et sur vos autres appareils. Il n’y a pas de mot de passe.</p></div></div>
+<div class="cols"><section class="card grow" aria-labelledby="h-p"><h2 id="h-p" style="margin-bottom:14px">Profil</h2>
+<form id="form" class="stack" novalidate><div class="row" style="align-items:flex-end;flex-wrap:nowrap"><span class="ava" id="ava" style="width:72px;height:72px;font-size:22px" aria-hidden="true">··</span><div class="field" style="flex:1"><label for="name">Votre nom</label><input type="text" id="name" maxlength="40" autocomplete="name" required></div></div>
+<div class="field"><span class="label" id="lbl-col">Couleur du profil</span><div class="swatches" id="swatches" role="radiogroup" aria-labelledby="lbl-col"></div></div>
+<div class="field"><label for="lang">Langue</label><select id="lang" disabled><option>Français</option></select></div>
+<div class="sw"><div><h2 id="n1">Notifications</h2><span class="small">Un message discret quand quelque chose demande votre attention.</span></div><button type="button" class="switch" role="switch" id="notif" aria-labelledby="n1" aria-checked="true"></button></div>
+<div class="sw"><div><h2 id="n2">Ouvrir au démarrage de l’ordinateur</h2><span class="small">DFR reste actif en arrière-plan.</span></div><button type="button" class="switch" role="switch" id="auto" aria-labelledby="n2" aria-checked="true"></button></div>
+<div id="err" role="alert" class="danger-t"></div><div class="row"><button class="btn lg" type="submit">Enregistrer</button></div></form></section>
+<aside class="side stack"><section class="card" aria-labelledby="h-id"><h2 id="h-id">Empreinte de cet ordinateur</h2><p class="small" style="margin:6px 0 10px">Si on vous la demande lors d’un appairage, vérifiez qu’elle est identique.</p><p class="fp digits" id="fp" style="font-size:16px"></p></section>
+<section class="card" aria-labelledby="h-rs"><h2 id="h-rs">Réinitialiser</h2><p class="small" style="margin:6px 0 12px">Efface seulement votre profil (nom, couleur). Vos fichiers ne sont jamais touchés.</p><button class="btn danger" id="reset" type="button">Réinitialiser mon profil</button></section></aside></div>
+{% endblock %}

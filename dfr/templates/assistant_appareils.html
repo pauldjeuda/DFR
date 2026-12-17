@@ -1,0 +1,6 @@
+{% extends "_wizard.html" %}{% block title %}Vos appareils{% endblock %}
+{% block wizard %}
+<h1 style="font-size:24px">Relier vos autres appareils</h1><p class="small" style="margin:6px 0 18px">DFR cherche les ordinateurs de votre réseau qui ont DFR. Vous pouvez aussi le faire plus tard.</p>
+<div class="stack" id="found" aria-live="polite"><div class="skel" style="height:64px"></div></div>
+<div class="row" style="margin-top:20px"><a class="btn sec lg" href="/assistant/dossier">Retour</a><a class="btn sec lg" id="skip" href="/">Passer</a><a class="btn lg" id="finish" href="/" style="flex:1">Terminer</a></div>
+{% endblock %}

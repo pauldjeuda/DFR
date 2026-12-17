@@ -1,0 +1,29 @@
+{% extends "base.html" %}{% block title %}Paramètres{% endblock %}
+{% block content %}
+<div class="head"><div><h1>Paramètres</h1><p class="small">Les réglages de cet ordinateur. Les valeurs par défaut conviennent à la plupart des usages.</p></div></div>
+<div class="cols">
+<nav class="side stack" style="flex-basis:220px" aria-label="Sections des paramètres">
+ {% for anchor, label in [("general","Général"),("dossier","Dossier partagé"),("securite","Sécurité des données"),("reseau","Réseau"),("avance","Avancé")] %}<a class="btn {{ '' if loop.first else 'sec' }}" style="justify-content:flex-start;border-color:transparent" href="#{{ anchor }}">{{ label }}</a>{% endfor %}</nav>
+<div class="stack grow" style="max-width:1000px">
+<section class="card" id="general" aria-labelledby="h1p"><h2 id="h1p">Général</h2>
+ <form id="f-general" class="srow"><div><label for="computer" class="label">Nom de cet ordinateur</label><p class="small">Vos autres appareils voient ce nom.</p></div><div class="row" style="flex-wrap:nowrap"><input type="text" id="computer" maxlength="60" style="min-width:220px"><button class="btn" type="submit">Enregistrer</button></div></form>
+ <div class="srow"><div><label for="lang" class="label">Langue</label><p class="small">Français uniquement pour le moment.</p></div><select id="lang" disabled><option>Français</option></select></div></section>
+<section class="card" id="dossier" aria-labelledby="h2p"><h2 id="h2p">Dossier partagé</h2>
+ <div class="srow"><div><span class="label">Emplacement</span><p class="small" id="root" style="word-break:break-all"></p><p class="small" id="root-note">Le dossier ne peut plus être changé une fois que des fichiers sont suivis.</p></div><button class="btn sec" id="copy" type="button">Copier le chemin</button></div>
+ <div id="chooser" style="margin-top:8px"></div></section>
+<section class="card" id="securite" aria-labelledby="h3p"><h2 id="h3p">Sécurité des données</h2><form id="f-safety">
+ <div class="srow"><div><label class="label" for="s-pct">Suspendre si plus de</label><p class="small">Au-delà de ce pourcentage de fichiers supprimés d’un coup, rien n’est supprimé sans votre accord.</p></div><span class="unit"><input type="number" id="s-pct" min="1" max="100"> %</span></div>
+ <div class="srow"><div><label class="label" for="s-count">ou plus de</label><p class="small">Nombre maximal de fichiers supprimés d’un coup.</p></div><span class="unit"><input type="number" id="s-count" min="1" max="100000"> fichiers</span></div>
+ <div class="srow"><div><label class="label" for="s-stale">Appareil absent après</label><p class="small">Au-delà, les fichiers d’un appareil de retour sont d’abord placés « à revoir ».</p></div><span class="unit"><input type="number" id="s-stale" min="1" max="3650"> jours</span></div>
+ <div class="srow"><div><label class="label" for="s-trash">Conserver la corbeille</label><p class="small">Les fichiers supprimés peuvent être restaurés pendant ce délai.</p></div><span class="unit"><input type="number" id="s-trash" min="1" max="3650"> jours</span></div>
+ <div class="row" style="margin-top:12px"><button class="btn" type="submit">Enregistrer</button></div></form></section>
+<section class="card" id="reseau" aria-labelledby="h4p"><h2 id="h4p">Réseau</h2>
+ <div class="sw"><div><span class="label" id="n-disc">Découverte automatique</span><p class="small">Trouver les autres appareils sur le réseau local.</p></div><button type="button" class="switch" role="switch" id="disc" aria-labelledby="n-disc" aria-checked="true"></button></div>
+ <div class="sw"><div><span class="label" id="n-net">Ouvrir DFR depuis un autre ordinateur</span><p class="small">Désactivé par défaut. Sans mot de passe, toute personne du réseau pourrait alors administrer DFR.</p></div><button type="button" class="switch" role="switch" id="net" aria-labelledby="n-net" aria-checked="false"></button></div>
+ <div class="srow"><div><span class="label">Port de synchronisation</span><p class="small">À autoriser dans le pare-feu si besoin.</p></div><span class="digits" id="port" style="font-size:22px"></span></div>
+ <div id="net-msg" role="status" class="small"></div></section>
+<section class="card" id="avance" aria-labelledby="h5p"><h2 id="h5p">Avancé</h2>
+ <div class="srow"><div><span class="label">Rapport de diagnostic</span><p class="small">Crée un fichier à envoyer à votre support en cas de problème.</p></div><button class="btn sec" id="diag-btn" type="button">{{ icon("download","sm") }} Exporter</button></div>
+ <div class="srow"><div><span class="label">Version</span><p class="small">DFR <span id="ver"></span> · les mises à jour passent par le gestionnaire de mises à jour de votre système.</p></div></div>
+ <dl class="kv" id="diag" style="margin-top:10px"></dl></section></div></div>
+{% endblock %}

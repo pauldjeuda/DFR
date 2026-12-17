@@ -1,0 +1,16 @@
+{% extends "base.html" %}{% block title %}Sécurité des données{% endblock %}
+{% block content %}
+<div class="head"><div><h1>Sécurité des données</h1><p class="small">Ce qui protège vos fichiers contre les suppressions et les pertes.</p></div></div>
+<div id="pending"></div>
+<div class="stats4" id="indicators"><div class="skel" style="height:110px"></div></div>
+<div class="cols" style="margin-top:20px"><section class="card grow" aria-labelledby="h-tr"><h2 id="h-tr">Corbeille · supprimés récemment</h2><p class="small" style="margin:4px 0 8px">Les fichiers supprimés restent restaurables pendant <span id="ret">7</span> jours.</p>
+<div class="table-wrap"><table class="t"><caption class="sr-only">Éléments de la corbeille</caption><thead><tr><th scope="col">Nom</th><th scope="col">Supprimé le</th><th scope="col" class="num">Taille</th><th scope="col" class="num">Action</th></tr></thead><tbody id="trash"></tbody></table></div><div id="trash-empty"></div></section>
+<aside class="sage side" aria-labelledby="h-prot"><h2 id="h-prot" style="margin-bottom:12px">Vos protections</h2>
+<ul class="stack" style="list-style:none;padding:0;margin:0 0 14px">
+ <li class="tile row" style="flex-wrap:nowrap;gap:12px">{{ icon("check") }} Connexions chiffrées entre appareils</li>
+ <li class="tile row" style="flex-wrap:nowrap;gap:12px">{{ icon("check") }} Appareils vérifiés par code</li>
+ <li class="tile row" style="flex-wrap:nowrap;gap:12px">{{ icon("check") }} Versions écrasées conservées</li>
+ <li class="tile row" style="flex-wrap:nowrap;gap:12px">{{ icon("check") }} Suspension des suppressions massives</li></ul>
+<div class="notice"><div><h2>Réplication ne veut pas dire sauvegarde</h2><p class="small" style="color:var(--ink);margin-top:4px">Une erreur copiée sur tous les appareils reste une erreur. Gardez aussi une sauvegarde indépendante de ce dossier.</p></div></div></aside></div>
+<dialog id="modal" aria-labelledby="m-title" aria-modal="true"></dialog>
+{% endblock %}
