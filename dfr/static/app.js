@@ -223,7 +223,7 @@ pages.fichiers = function () {
     try { data = await api("/api/files?path=" + encodeURIComponent(cwd)); } catch (e) { fill(rows); fill($("#files-empty"), notice("danger", "warn", "Dossier illisible", e.message, "alert")); return; }
     items = data.items;
     try { states = await api("/api/files/states?" + items.filter((i) => i.type === "file").map((i) => "path=" + encodeURIComponent(i.path)).join("&")); } catch (e) { states = {}; }
-    crumbs(); paint();
+    crumbs(); folderBar(); paint();
   }
   function crumbs() {
     const parts = cwd ? cwd.split("/") : []; const nav = clear($("#crumbs"));
@@ -255,7 +255,37 @@ pages.fichiers = function () {
       h("h2", { text: "Présent sur" }),
       h("ul", { class: "stack", style: "list-style:none;padding:0;margin:8px 0" }, h("li", { class: "tile row", style: "justify-content:space-between" }, (profile && profile.computer_name) || "Cet ordinateur", h("span", { class: "sync" }, icon("check", "sm"), "Ici")), devs.items.map((d) => h("li", { class: "tile row", style: "justify-content:space-between" }, d.name, stateLabel(d)))),
       h("p", { class: "label", style: "margin-top:12px", text: versions.length + (versions.length === 1 ? " version conservée" : " versions conservées") }), versions.length ? vlist : null,
-      h("a", { class: "btn lg", style: "margin-top:12px", href: "/api/files/download?path=" + encodeURIComponent(item.path), download: item.name }, icon("download", "sm"), "Télécharger"));
+      h("div", { class: "row", style: "margin-top:12px;gap:8px" },
+        h("a", { class: "btn lg", href: "/api/files/download?path=" + encodeURIComponent(item.path), download: item.name }, icon("download", "sm"), "Télécharger"),
+        h("button", { class: "btn sec lg", type: "button", "data-act": "edit", onclick: () => edit(item) }, "Modifier"),
+        h("button", { class: "btn sec lg", type: "button", "data-act": "rename", onclick: () => rename(item) }, "Renommer"),
+        h("button", { class: "btn danger lg", type: "button", "data-act": "delete", onclick: () => remove(item) }, "Supprimer")));
+  }
+  const parentOf = (path) => path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
+  async function rename(item) {
+    const name = prompt("Nouveau nom :", item.name); if (!name || name === item.name) return;
+    const parent = parentOf(item.path);
+    try { await api("/api/files/rename", { method: "POST", body: { path: item.path, destination: (parent ? parent + "/" : "") + name } }); toast("Renommé."); selected = null; $("#detail").hidden = true; load(); } catch (e) { fail(e); }
+  }
+  async function remove(item) {
+    const what = item.type === "directory" ? "le dossier « " + item.name + " » et tout ce qu’il contient" : "« " + item.name + " »";
+    if (!confirm("Supprimer " + what + " ?\nLes fichiers partent dans la corbeille de chaque appareil et y restent quelques jours.")) return;
+    try { await api("/api/files?path=" + encodeURIComponent(item.path), { method: "DELETE" }); toast("Supprimé."); selected = null; $("#detail").hidden = true; load(); } catch (e) { fail(e); }
+  }
+  async function edit(item) {
+    let content;
+    try { content = (await api("/api/files/content?path=" + encodeURIComponent(item.path))).content; } catch (e) { fail(e); return; }
+    const area = h("textarea", { id: "editor", rows: 14, style: "width:100%;font-family:monospace", "aria-label": "Contenu de " + item.name });
+    area.value = content;
+    const save = h("button", { class: "btn lg", type: "button", onclick: async () => { try { await api("/api/files/content", { method: "PUT", body: { path: item.path, content: area.value } }); toast("Enregistré."); load(); select(item); } catch (e) { fail(e); } } }, "Enregistrer");
+    fill($("#detail"), h("h2", { style: "word-break:break-all", text: item.name }), area, h("div", { class: "row", style: "margin-top:12px;gap:8px" }, save, h("button", { class: "btn sec lg", type: "button", onclick: () => select(item) }, "Annuler")));
+  }
+  function folderBar() {
+    const bar = clear($("#folder-actions"));
+    if (!cwd) return;
+    const here = { path: cwd, name: cwd.split("/").pop(), type: "directory" };
+    bar.append(h("button", { class: "btn sec", type: "button", "data-act": "rename-folder", onclick: async () => { const parent = parentOf(cwd); const name = prompt("Nouveau nom du dossier :", here.name); if (!name || name === here.name) return; try { await api("/api/files/rename", { method: "POST", body: { path: cwd, destination: (parent ? parent + "/" : "") + name } }); toast("Renommé."); go(parent ? parent + "/" + name : name); } catch (e) { fail(e); } } }, "Renommer ce dossier"),
+      h("button", { class: "btn danger", type: "button", "data-act": "delete-folder", onclick: async () => { const parent = parentOf(cwd); const before = cwd; if (!confirm("Supprimer le dossier « " + here.name + " » et tout ce qu’il contient ?\nLes fichiers partent dans la corbeille de chaque appareil et y restent quelques jours.")) return; try { await api("/api/files?path=" + encodeURIComponent(before), { method: "DELETE" }); toast("Supprimé."); go(parent); } catch (e) { fail(e); } } }, "Supprimer ce dossier"));
   }
   async function restore(item, v) {
     if (!confirm("Remplacer « " + item.name + " » par cette version ?\nLa version actuelle reste conservée.")) return;

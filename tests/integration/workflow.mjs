@@ -84,6 +84,41 @@ try {
     await page.click("#detail button:has-text('Restaurer')");
     await page.waitForSelector("text=Version restaurée");
     console.log("OK restore " + file);
+  } else if (mode === "edit") {      // edit FICHIER TEXTE : bouton « Modifier » de l'interface
+    const [dir, file] = parts(a1);
+    await browse(dir);
+    await page.click(`button.rowbtn:has-text("${file}")`);
+    await page.click("#detail button[data-act=edit]");
+    await page.fill("#editor", a2);
+    await page.click("#detail button:has-text('Enregistrer')");
+    await page.waitForSelector("text=Enregistré");
+    console.log("OK edit " + file);
+  } else if (mode === "rename") {    // rename FICHIER NOUVEAU_NOM
+    const [dir, file] = parts(a1);
+    await browse(dir);
+    await page.click(`button.rowbtn:has-text("${file}")`);
+    page.once("dialog", (d) => d.accept(a2));
+    await page.click("#detail button[data-act=rename]");
+    await page.waitForSelector("text=Renommé");
+    await page.waitForTimeout(500);
+    if (!(await names()).includes(a2)) throw new Error("nouveau nom absent de la liste");
+    console.log("OK rename " + file);
+  } else if (mode === "delete") {    // delete FICHIER
+    const [dir, file] = parts(a1);
+    await browse(dir);
+    await page.click(`button.rowbtn:has-text("${file}")`);
+    page.once("dialog", (d) => d.accept());
+    await page.click("#detail button[data-act=delete]");
+    await page.waitForSelector("text=Supprimé");
+    await page.waitForTimeout(500);
+    if ((await names()).includes(file)) throw new Error("fichier encore listé");
+    console.log("OK delete " + file);
+  } else if (mode === "delete-folder") {  // delete-folder DOSSIER : bouton « Supprimer ce dossier »
+    await browse(a1);
+    page.once("dialog", (d) => d.accept());
+    await page.click("#folder-actions button[data-act=delete-folder]");
+    await page.waitForSelector("text=Supprimé");
+    console.log("OK delete-folder " + a1);
   } else if (mode === "api") {
     await welcome("Alice");
     const res = await page.evaluate(async ([method, url, body]) => {
