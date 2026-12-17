@@ -263,7 +263,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Télécharger le paquet construit
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: dfr-deb-${{ github.sha }}
           path: dist
@@ -305,7 +305,7 @@ jobs:
           fi
 
       - name: Télécharger le paquet Debian
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: dfr-deb-${{ github.sha }}
           path: dist
