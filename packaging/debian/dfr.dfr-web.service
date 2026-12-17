@@ -31,6 +31,9 @@ AmbientCapabilities=
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallFilter=~@privileged @resources
+# gunicorn appelle setgroups/setuid (vers son propre compte) au démarrage de chaque worker ; sans cela le filtre le tue (SIGSYS).
+# Sans capacité, ces appels ne peuvent rien élever : ils échouent en EPERM (toléré) ou sont sans effet.
+SystemCallFilter=@setuid
 UMask=0002
 ReadWritePaths=/srv/dfr /etc/dfr /var/lib/dfr /var/log/dfr /run/dfr
 

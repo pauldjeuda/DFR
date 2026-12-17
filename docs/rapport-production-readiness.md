@@ -2,8 +2,7 @@
 
 *Rédigé le 2026-12-16, à la fin des chantiers C0 à C8.* **Verdict honnête : les neuf chantiers sont livrés sous forme de PR, mais
 DFR n'est PAS qualifié pour la production.** Les PR ne sont pas fusionnées, aucun tag n'est créé, la licence (MIT, Paul DJEUDA) vient d'être ajoutée à la demande du propriétaire,
-deux seuils de performance ne sont pas tenus (la perte de suppression a été corrigée ensuite, PR #10), quatre scénarios de qualification et la matrice de distributions n'ont jamais été
-exécutés, et le produit n'a été essayé en vrai que sur Ubuntu 24.04 sans systemd. Une CI verte ne vaut pas qualification.
+deux seuils de performance ne sont pas tenus (la perte de suppression a été corrigée ensuite, PR #10), la matrice Debian 12/13 n'a jamais été exécutée ; Ubuntu 22.04/24.04 et systemd ont, eux, été essayés en conteneur le 2026-12-17. Une CI verte ne vaut pas qualification.
 
 ## 1. Chantiers → PR → état → preuves
 
@@ -36,9 +35,9 @@ Détail et tests : `docs/exigences-trace.md`.
 | F7 | Journalisation | **Couvert** ; colonne « Par » approximative |
 | F8 | Authentification par clés, compte dédié | **Couvert** (TLS 1.3 mutuel, tests négatifs) ; remplace SSH |
 | F9 | Intégrité SHA-256 | **Couvert** (corruption en transit détectée et retransmise) |
-| F10 | Redémarrage automatique systemd | **Configuré, NON éprouvé** (aucun systemd ; `kill -9` éprouvé hors systemd seulement) |
+| F10 | Redémarrage automatique systemd | **Éprouvé en conteneur systemd (Ubuntu 24.04)** : relance en 4 s après 3 `kill -9` ; redémarrage de la machine non vérifié |
 | F11 | Interface web (état, logs, pause, resync) | **Couvert** (14 écrans, écarts de rendu) |
-| F12 | Installation par `.deb` | **Couvert sur 1 distribution** (Ubuntu 24.04) ; matrice **non exécutée** |
+| F12 | Installation par `.deb` | **Éprouvé sur Ubuntu 22.04 et 24.04** (conteneurs : installation, suite de qualification, mise à jour, purge) ; Debian 12/13 **non vérifié** (réseau) |
 | F13 | Alertes en cas d'échec | **Partiel** : notifications de bureau non essayées dans une vraie session |
 | F14 | Export CSV/JSON, filtres | **Couvert** |
 | F15 | Configuration depuis l'interface | **Couvert** |
@@ -91,7 +90,7 @@ Détail des écarts : `docs/ui-ecarts-design.md`. Écart visuel = distance mesur
 
 **Non vérifié (à ne pas présenter comme acquis)**
 * Debian 12, Debian 13, Ubuntu 22.04 en vrai (seuls les tests unitaires y tournent en CI, **jamais exécutés ici**) ; `run-matrix.sh`, `Dockerfile` et le job CI manuel `qualification` jamais lancés.
-* Scénarios de qualification 9 (systemd), 10 (mise à niveau du paquet), 13 (parcours Playwright sur deux machines), 14 (groupe `dfr`) ; scénarios 6 en processus réels (horloge décalée) ; vraie coupure réseau (seul un pair figé a été simulé).
+* Scénario 13 réussi en conteneurs mais partiel (voir `docs/qualification.md`) : pas de vrai bureau (double-clic sur le `.deb`, icône de menu, notifications), découverte automatique non testée entre conteneurs ; Debian 12/13 ; redémarrage complet d'une machine sous systemd ; scénarios 6 en processus réels (horloge décalée) ; vraie coupure réseau (seul un pair figé a été simulé).
 * Démarrage/redémarrage réels par systemd, `systemd-analyze security`, double-clic dans un gestionnaire graphique, `dfr-open`/`dfr-notify` dans une vraie session, lecteur d'écran, Firefox/Safari, gunicorn en charge.
 * Mise à niveau depuis une vraie installation v0.1.0 ; réseau réel (latence, perte), disque rotatif, 5 nœuds.
 * Mesures : un seul passage, une seule machine.
@@ -103,7 +102,7 @@ Détail des écarts : `docs/ui-ecarts-design.md`. Écart visuel = distance mesur
 3. **Politique de rétention** : tombstones 7 jours et acquittement, pair « périmé » après 30 jours, corbeille 7 jours, `percent_min_files = 10`.
 4. **Seuils mémoire (50 Mo) et CPU (2 %)** : les relever (≈ 100 Mio / à définir) ou financer le chantier d'optimisation (réconciliation par empreintes d'arbre).
 5. Fusion des PR : dans l'ordre §7, ou PR indépendantes sur la branche par défaut.
-6. Fournir un hôte Docker/systemd (ou valider la CI GitHub comme banc) pour exécuter la matrice et les scénarios 9, 10, 13, 14.
+6. Lancer la matrice sur Debian 12/13 (hôte avec accès à `deb.debian.org`) et faire essayer le parcours par une vraie personne sur deux vrais ordinateurs de bureau.
 7. Faire auditer SPAKE2 avant diffusion large ; trancher l'absence de mot de passe pour des machines partagées.
 
 ## 6. Mise à niveau depuis la v0.1.0
@@ -126,6 +125,7 @@ fichiers est refusé (`root_unavailable`, voulu). **La mise à niveau par `apt i
 9. [PR C8 — conformité, documentation, release](https://github.com/pauldjeuda/DFR/pull/9)
 10. [PR #10 — correctif : suppression perdue après réception](https://github.com/pauldjeuda/DFR/pull/10)
 11. PR #11 — optimisation de la réconciliation (CPU au repos 14,5 → 0,5 % ; mémoire privée 33–48 Mio ; test_01c passe)
+12. PR #12 — correctif : `dfr-web` ne démarrait pas sous systemd (2 défauts) + scénarios 9, 10, 13, 14 et matrice Ubuntu
 
 ## Annexe : notes détaillées par chantier (conservées de l'historique du rapport)
 

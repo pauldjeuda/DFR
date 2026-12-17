@@ -1,0 +1,19 @@
+# Variante de Dockerfile pour un hôte dont la sortie réseau passe par un proxy HTTPS qui ne laisse passer que CONNECT
+# (cas de l'environnement de travail du chantier C7) : miroirs apt en https, proxy et autorité de certification fournis.
+# Contexte de construction attendu : tests/, dfr.deb, ca-bundle.crt (voir README.md). Debian n'y est pas joignable si le
+# proxy refuse deb.debian.org : seules les images Ubuntu ont pu être construites ainsi.
+ARG BASE=ubuntu:24.04
+FROM ${BASE}
+ENV DEBIAN_FRONTEND=noninteractive
+ARG HTTPS_PROXY_URL=http://127.0.0.1:45917
+COPY ca-bundle.crt /usr/local/share/ca-certificates/proxy.crt
+RUN printf 'Acquire::https::Proxy "%s";\nAcquire::https::CaInfo "/usr/local/share/ca-certificates/proxy.crt";\n' "$HTTPS_PROXY_URL" > /etc/apt/apt.conf.d/99proxy \
+    && (sed -i 's#http://#https://#g' /etc/apt/sources.list.d/ubuntu.sources 2>/dev/null || sed -i 's#http://#https://#g' /etc/apt/sources.list)
+RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-pytest procps util-linux ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+COPY dfr.deb /tmp/dfr.deb
+RUN apt-get update && apt-get install -y --no-install-recommends /tmp/dfr.deb && rm -f /tmp/dfr.deb && rm -rf /var/lib/apt/lists/*
+WORKDIR /work
+COPY tests /work/tests
+ENV PYTHONPATH=/work DFR_QUALIF=1
+CMD ["python3", "-m", "pytest", "tests/qualification", "-v", "-p", "no:cacheprovider"]

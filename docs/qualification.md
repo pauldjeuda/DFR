@@ -10,9 +10,13 @@ Un conteneur **Ubuntu 24.04** (root, 4 cœurs, Python 3.13), **sans démon Docke
 code à 6 chiffres, boucle locale), avec de vrais `tmpfs` et un vrai réglage `max_queued_events`. Le banc est dans
 `tests/qualification/mesh.py` ; lancement : `DFR_QUALIF=1 python3 -m pytest tests/qualification -v` (ignoré sinon).
 
-**Matrice Debian 12 / Debian 13 / Ubuntu 22.04 / Ubuntu 24.04 : NON EXÉCUTÉE.** Les fichiers `tests/integration/Dockerfile`,
-`run-matrix.sh` et le job manuel `qualification` du CI sont écrits mais **jamais lancés**. Seule Ubuntu 24.04 (ce
-conteneur) a servi. Les tests unitaires, eux, tournent déjà sur les 4 distributions dans le job CI `distributions` (C5).
+**Matrice (mise à jour du 2026-12-17).** Un démon Docker a finalement pu être lancé à la main dans cet environnement
+(`dockerd`, images tirées par le proxy). **Ubuntu 22.04 et Ubuntu 24.04 : EXÉCUTÉES avec le `.deb` installé** — suite
+`tests/qualification/` complète : 17 réussis sur chacune (≈ 11 min), y compris `test_01c` (10 000 fichiers, seuils mémoire et
+CPU). **Debian 12 et Debian 13 : NON VÉRIFIÉES** — le proxy de l'environnement ne laisse pas passer `deb.debian.org`
+(`Could not resolve`), l'image ne peut pas installer ses dépendances ; à lancer sur un hôte sans cette restriction.
+Les tests unitaires tournent déjà sur les 4 distributions dans le job CI `distributions` (C5). Le job manuel
+`qualification` du CI n'a, lui, jamais été lancé.
 
 ## Les 14 scénarios
 
@@ -29,12 +33,12 @@ conteneur) a servi. Les tests unitaires, eux, tournent déjà sur les 4 distribu
 | 6 | Dérive d'horloge | `test_c2_versions.py::test_*clock_one_hour*`, `test_truly_concurrent_edits_*` | convergence, aucune perte | **Réussi (unitaire, horloge injectée)** ; pas de test sur processus réels (libfaketime absent) |
 | 7 | Fichier corrompu en transit | `test_net.py::test_corruption_on_{download,upload}_*`, `test_c1_guards.py::test_corrupted_transfer_*` | détecté, retransmis, rien dans la racine | **Réussi (unitaire sur TLS réel)** |
 | 8 | Conflits concurrents | `test_net_cluster.py::test_concurrent_edits_keep_both_versions_*`, `test_c2_versions.py` | perdant conservé et restaurable | **Réussi (unitaire)** |
-| 9 | Redémarrage systemd après crash | — | `Restart=always` (exigence F10) | **NON EXÉCUTÉ** : pas de systemd. Seule la configuration de l'unité est testée. |
-| 10 | Mise à jour du paquet conserve l'état | — | état et clés conservés | **NON EXÉCUTÉ** : pas de conteneur ni de `dpkg` sur système réel. |
+| 9 | Redémarrage systemd après crash | — | `Restart=always` (exigence F10) | **Réussi (Ubuntu 24.04, conteneur avec systemd)** : `tests/integration/systemd_checks.sh`, 11 contrôles — relance en 4 s après chacun de 3 `kill -9`, `dfr-ctl` répond ensuite, unités activées au démarrage. A révélé 2 défauts du paquet, corrigés (voir ci-dessous). Non vérifié : redémarrage de la machine entière. |
+| 10 | Mise à jour du paquet conserve l'état | — | état et clés conservés | **Réussi (Ubuntu 22.04 et 24.04)** : `tests/integration/package_checks.sh`, 19 contrôles chacune — mise à jour vers une version supérieure : configuration locale, identifiant du nœud, état TLS et fichiers de l'utilisateur conservés ; retrait puis purge ne suppriment jamais `/srv/dfr/data`. Limite : la « version précédente » est le même paquet re-versionné (99.0.0), pas une vraie 0.1.0 (autre format d'état). |
 | 11 | Racine démontée / vide : aucune suppression propagée | `test_11` | 0 suppression chez les pairs | **Réussi** |
 | 12 | Pair absent 8 puis 40 jours | `test_c1_guards.py::test_peer_offline_40_days_*` et test à 8 jours (horloge injectée) | pas de résurrection, revue explicite | **Réussi (unitaire)** |
-| 13 | Parcours d'un utilisateur non technique (Playwright, 2 conteneurs) | — | — | **NON EXÉCUTÉ** : 2 conteneurs avec `.deb` installé impossibles ici. Les écrans sont couverts en C6 (e2e Playwright contre un démon de démonstration). |
-| 14 | Accès au dossier partagé : groupe `dfr` / hors groupe | — | — | **NON EXÉCUTÉ** : nécessite le `.deb` installé (création du groupe et des droits par `postinst`). |
+| 13 | Parcours d'un utilisateur non technique (Playwright, 2 conteneurs) | — | — | **Réussi, un essai (2026-12-17)** : `tests/integration/journey_two_machines.sh` — 2 conteneurs Ubuntu 24.04 avec systemd et le `.deb` installé, navigateur réel (Playwright) dans l'espace réseau de chaque conteneur : assistant de bienvenue, code à 6 chiffres affiché sur A et saisi sur B (« Appareil ajouté »), fichier déposé sur A reçu sur B en 2 s et visible dans l'interface de B, fichier de B reçu sur A en 1 s, suppression propagée en 1 s. Limites : fichiers créés par `docker exec` (pas par un gestionnaire de fichiers), adresse de A saisie à la main (la découverte automatique n'est pas testée entre conteneurs), double-clic d'installation, icône du menu et notifications de bureau non testés ; navigateur sur l'hôte, pas dans les conteneurs. |
+| 14 | Accès au dossier partagé : groupe `dfr` / hors groupe | — | — | **Réussi (Ubuntu 22.04 et 24.04)** : `package_checks.sh` — dossier `2775 dfr:dfr`, membre du groupe : écrit (fichier créé en groupe `dfr`, setgid) ; hors groupe : lit mais n'écrit pas et ne lit pas l'état interne `/var/lib/dfr`. |
 
 (*) `test_01a` n'a plus de pause artificielle depuis la correction de la suppression perdue (voir ci-dessous) ; `test_01e` (8 essais sur maillages neufs) couvre le cas exact.
 

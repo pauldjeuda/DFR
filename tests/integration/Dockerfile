@@ -1,5 +1,5 @@
 # Qualification d'une distribution (chantier C7) : installe le .deb puis lance tests/qualification dans un conteneur.
-# NON EXÉCUTÉ dans l'environnement de travail (pas de démon Docker) : à lancer sur un hôte Docker, voir README.md.
+# Exécuté sur Ubuntu 22.04 et 24.04 (voir README.md) ; Debian 12 et 13 : non vérifié.
 ARG BASE=debian:12
 FROM ${BASE}
 ENV DEBIAN_FRONTEND=noninteractive

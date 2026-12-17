@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Lance la qualification sur Debian 12/13 et Ubuntu 22.04/24.04 (conteneurs privilégiés : montage tmpfs et réglage inotify).
 # Usage : scripts/build-deb.sh && bash tests/integration/run-matrix.sh [image...]
-# NON EXÉCUTÉ dans l'environnement de travail (pas de démon Docker) : à valider sur un hôte Docker.
+# Exécuté sur Ubuntu 22.04 et 24.04 (voir README.md) ; Debian 12 et 13 : non vérifié.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 debs=(build/dfr_*_all.deb)
