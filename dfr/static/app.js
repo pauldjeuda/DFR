@@ -282,6 +282,7 @@ pages.fichiers = function () {
   }
   function folderBar() {
     const bar = clear($("#folder-actions"));
+    bar.hidden = !cwd;  // masquée à la racine : aucun espace réservé
     if (!cwd) return;
     const here = { path: cwd, name: cwd.split("/").pop(), type: "directory" };
     bar.append(h("button", { class: "btn sec", type: "button", "data-act": "rename-folder", onclick: async () => { const parent = parentOf(cwd); const name = prompt("Nouveau nom du dossier :", here.name); if (!name || name === here.name) return; try { await api("/api/files/rename", { method: "POST", body: { path: cwd, destination: (parent ? parent + "/" : "") + name } }); toast("Renommé."); go(parent ? parent + "/" + name : name); } catch (e) { fail(e); } } }, "Renommer ce dossier"),
