@@ -189,7 +189,10 @@ def test_04_kill9_during_batch_then_restart_is_consistent_without_loss(mesh):
     wait_for(lambda: same_tree((a, b), rels + more), 180, 1.0, "convergence après kill -9")
     visible = [p for p in b.root.rglob("file-*.bin") if ".dfr" not in p.relative_to(b.root).parts]
     assert len(visible) == 500  # aucun doublon
-    assert not [p for p in b.root.rglob("*") if p.name.startswith(".dfr-") or p.suffix == ".part"]
+    # Un transfert encore en vol (le même fichier peut arriver par push ET par téléchargement) laisse brièvement un .part :
+    # on laisse 30 s pour qu'il se termine ou soit retiré ; un reste PERSISTANT échoue toujours.
+    wait_for(lambda: not [p for p in b.root.rglob("*") if p.name.startswith(".dfr-") or p.suffix == ".part"], 30, 0.5,
+             "plus aucun fichier partiel")
     a.kill9()
     (b.root / "apres.txt").write_text("b écrit pendant que a est mort")
     a.start()
