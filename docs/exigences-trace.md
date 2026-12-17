@@ -34,7 +34,7 @@ consignées dans `docs/performance.md` (chantiers C3 et C7).
 | Rattrapage après indisponibilité | au plus tard à la réconciliation suivante | C7 | IT-13 | non mesuré |
 | Pas de SPoF | maillage fonctionne avec un nœud en moins | C7 | IT-13 | manuel |
 | Installation | < 15 min par nœud, Debian vierge | C5/C7 | scénario 13 | non mesuré |
-| Couverture tests unitaires du cœur | ≥ 70 % (cible dossier) ; ≥ 85 % (objectif de ce projet) | tous | `pytest --cov` | **52 %** au départ (C0) |
+| Couverture tests unitaires du cœur | ≥ 70 % (cible dossier) ; ≥ 85 % (objectif de ce projet) | tous | `pytest --cov` | **87 %** (2026-12-17, 503 tests unitaires, `pytest tests/unit --cov=dfr`) ; 52 % au départ (C0) ; 81 % avant ce chantier |
 | IT-07 : 1 Go modifié sur 1 Mio | < 20 Mio transférés | C3 | `tests/perf/bench_transport.py` | **≈ 1,0 Mio** (voir `docs/performance.md`) |
 | IT-12 : 30 min sans écho | compteur stable | C7 | — | non mesuré |
 | IT-15 : horloge +5 min | alerte émise (`clock_drift`) ; la décision de version n'en dépend plus | C2/C7 | `test_sequential_edit_*clock_one_hour*` | décision indépendante de l'horloge ; alerte à tester en C7 |
