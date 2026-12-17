@@ -14,8 +14,12 @@ permissions:
 
 jobs:
   quality:
-    name: Tests, compilation et lint
+    name: Tests, compilation et lint (Python ${{ matrix.python }})
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.11", "3.12"]
     steps:
       - name: Récupérer le dépôt
         uses: actions/checkout@v7
@@ -23,7 +27,7 @@ jobs:
       - name: Installer Python
         uses: actions/setup-python@v7
         with:
-          python-version: "3.11"
+          python-version: ${{ matrix.python }}
 
       - name: Installer les dépendances de développement
         run: python -m pip install -e ".[test]"
@@ -46,7 +50,37 @@ jobs:
         run: ruff check dfr tests
 
       - name: Tests unitaires
-        run: pytest -q
+        run: pytest -q --cov=dfr --cov-report=term-missing --cov-report=xml
+
+      - name: Publier le rapport de couverture
+        if: matrix.python == '3.12'
+        uses: actions/upload-artifact@v4
+        with:
+          name: couverture-python
+          path: coverage.xml
+          retention-days: 30
+
+  distributions:
+    name: Tests unitaires avec les paquets de ${{ matrix.image }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["debian:12", "debian:13", "ubuntu:22.04", "ubuntu:24.04"]
+    container:
+      image: ${{ matrix.image }}
+    steps:
+      - name: Installer les paquets de la distribution (pas de pip pour Flask)
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            git ca-certificates python3 python3-flask python3-pytest
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v7
+      - name: Versions réellement utilisées
+        run: python3 --version && python3 -c "import importlib.metadata as m; print('flask', m.version('flask'))"
+      - name: Tests unitaires
+        run: python3 -m pytest -q -p no:cacheprovider
 
   package:
     name: Construire et vérifier le paquet Debian 12

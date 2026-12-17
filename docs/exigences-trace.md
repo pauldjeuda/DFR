@@ -1,0 +1,41 @@
+# Traçabilité des exigences du dossier de référence
+
+Colonne « Test » : mise à jour à chaque chantier. `—` = aucun test automatisé à ce jour. Les mesures chiffrées sont
+consignées dans `docs/performance.md` (chantiers C3 et C7).
+
+## Exigences fonctionnelles
+
+| ID | Exigence | Prio | Chantier | Test qui le prouve | État |
+|---|---|---|---|---|---|
+| F1 | Détecter création, modification, suppression, renommage (inotify) | M | C0/C7 | `tests/unit/test_sync_engine.py` (partiel) ; scénario 1 de C7 | Partiel |
+| F2 | Répliquer vers tous les pairs | M | C3/C7 | `tests/integration/replication.bats` (manuel) | Manuel |
+| F3 | Transfert différentiel | M | C3 | — (delta de blocs à écrire en C3) | À faire |
+| F4 | Multi-maître bidirectionnel | M | C2/C7 | `replication.bats` (manuel) | Manuel |
+| F5 | Push temps réel + pull de réconciliation | M | C3/C7 | `tests/unit/test_sync_engine.py` | Partiel |
+| F6 | LWW avec conservation du perdant | M | C2 | — (propriétés en C2) | À faire |
+| F7 | Journalisation de toutes les opérations | M | C6 | `tests/unit/test_web.py` (filtres/export) | Partiel |
+| F8 | Authentification par clés, utilisateur dédié | M | C3 | remplacé par TLS mutuel (C3) | À faire |
+| F9 | Intégrité après réplication | M | C1 | — (SHA-256 systématique en C1) | À faire |
+| F10 | Redémarrage automatique systemd | M | C5/C7 | scénario 9 de C7 | À faire |
+| F11 | Interface web : état, logs, pause/reprise, resync | M | C6 | `tests/unit/test_web.py` | Partiel |
+| F12 | Installation par `.deb` | S | C5 | CI job `package` (Debian 12) | Partiel |
+| F13 | Alertes en cas d'échec | S | C5/C6 | — | À faire |
+| F14 | Export CSV/JSON, filtres | S | C6 | `tests/unit/test_web.py` | Couvert |
+| F15 | Configuration depuis l'interface | C | C6 | `tests/unit/test_web.py` (pairs/fichiers) | Partiel |
+
+## Seuils chiffrés (§2.2 et §10)
+
+| Domaine | Seuil du dossier | Chantier | Test / mesure | Résultat mesuré |
+|---|---|---|---|---|
+| Latence de détection | < 2 s | C7 | scénario 1 | non mesuré |
+| Réplication fichier < 1 Mo (LAN) | < 5 s de bout en bout | C7 | scénario 1 / IT-01 | non mesuré |
+| CPU du démon au repos | < 2 % (cible à confirmer) | C7 | mesure `pidstat` | non mesuré |
+| Mémoire à 10 000 fichiers | < 50 Mo (cible à confirmer) | C7 | scénario 1 | non mesuré |
+| Rattrapage après indisponibilité | au plus tard à la réconciliation suivante | C7 | IT-13 | non mesuré |
+| Pas de SPoF | maillage fonctionne avec un nœud en moins | C7 | IT-13 | manuel |
+| Installation | < 15 min par nœud, Debian vierge | C5/C7 | scénario 13 | non mesuré |
+| Couverture tests unitaires du cœur | ≥ 70 % (cible dossier) ; ≥ 85 % (objectif de ce projet) | tous | `pytest --cov` | **52 %** au départ (C0) |
+| IT-07 : 1 Go modifié sur 1 Mio | < 20 Mio transférés | C3 | `cluster_acceptance.py` (rsync) | à refaire avec TLS |
+| IT-12 : 30 min sans écho | compteur stable | C7 | — | non mesuré |
+| IT-15 : horloge +5 min | alerte émise | C2/C7 | — | non mesuré |
+| IT-17 : accès non autorisé refusé | refus journalisé | C3 | — | à faire |

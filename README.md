@@ -4,7 +4,7 @@ DFR réplique un répertoire entre 2 à 5 nœuds Debian 12 en maillage, sans ser
 
 ## Architecture
 
-- Démon Python 3.11+ : inotify récursif via libc, file d'événements avec debounce, index SQLite et réconciliation périodique.
+- Démon Python 3.10+ : inotify récursif via libc, file d'événements avec debounce, index SQLite et réconciliation périodique.
 - Transport : rsync sur SSH avec clés ed25519 ; le script `ssh-gate` limite les commandes distantes et les chemins à la racine configurée.
 - Cohérence : tombstones, corbeille, copies de conflits, règle LWW sur mtime et départage déterministe par identifiant de nœud.
 - Contrôle : socket Unix JSON local, `dfr-ctl`, API Flask et interface française.
