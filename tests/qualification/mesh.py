@@ -112,6 +112,15 @@ socket = {self.base}/c.sock
                 return int(line.split()[1]) / 1024
         return 0.0
 
+    def private_mib(self) -> float:
+        """Mémoire privée du processus (Private_Clean + Private_Dirty de smaps_rollup) : sans les bibliothèques partagées
+        avec le reste du système. Mesure retenue par le propriétaire pour le seuil « < 50 Mo par démon »."""
+        total = 0
+        for line in Path(f"/proc/{self.proc.pid}/smaps_rollup").read_text().splitlines():
+            if line.startswith(("Private_Clean:", "Private_Dirty:")):
+                total += int(line.split()[1])
+        return total / 1024
+
     def cpu_seconds(self) -> float:
         fields = Path(f"/proc/{self.proc.pid}/stat").read_text().rsplit(")", 1)[1].split()
         return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")

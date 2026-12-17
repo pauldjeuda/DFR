@@ -190,6 +190,16 @@ class State:
             return indexed["sha256"]
         return self.digest(path)
 
+    def tree_digest(self) -> tuple[str, int]:
+        """Empreinte de l'arbre connu (chemin, contenu, vecteur de versions de chaque fichier ou dossier), sans les
+        tombstones (purgés à des moments différents selon les nœuds). Deux nœuds d'accord sur tout ont la même empreinte :
+        la réconciliation peut alors se passer de l'inventaire complet (C7+)."""
+        h, count = hashlib.sha256(), 0
+        for row in self.db.execute("SELECT path,sha256,vv FROM files ORDER BY path"):
+            h.update(f"{row['path']}\0{row['sha256']}\0{row['vv']}\n".encode("utf-8", "surrogateescape"))
+            count += 1
+        return h.hexdigest(), count
+
     def cached_fingerprint(self, path: Path, rel: str) -> str:
         """Comme `fingerprint` mais sans jamais écrire : pour les opérations en lecture seule."""
         return self.fingerprint(path, rel)

@@ -724,3 +724,36 @@ def test_full_disk_on_receiver_answers_clearly_and_leaves_no_visible_file(pair, 
         a.transport.push_batch("node-b", items)
     assert "espace disque insuffisant" in str(caught.value) or "disk_full" in str(caught.value)
     assert not (b.root / "gros.bin").exists()
+
+
+def test_transport_drops_every_idle_link_when_a_reused_one_is_dead():
+    """Perf C7+ : après un redémarrage du pair, toutes les liaisons au repos sont mortes ; la 2e tentative doit repartir
+    d'une liaison neuve et non d'une autre liaison morte (sinon la réconciliation retombe sur l'inventaire complet)."""
+    import threading
+
+    from dfr.net.client import TransportError
+    from dfr.transport import Transport
+
+    class FakeConn:
+        def __init__(self, dead):
+            self.dead, self.broken, self.sent, self.received, self.closed = dead, False, 0, 0, False
+
+        def close(self):
+            self.closed = True
+
+    transport = object.__new__(Transport)
+    transport._lock = threading.Lock()
+    transport.bytes_sent = transport.bytes_received = 0
+    stale = [FakeConn(True), FakeConn(True), FakeConn(True)]
+    fresh = FakeConn(False)
+    transport._idle = {"p": list(stale)}
+    transport._acquire = lambda peer: (transport._idle["p"].pop(), True) if transport._idle.get("p") else (fresh, False)
+
+    def action(conn):
+        if conn.dead:
+            conn.broken = True
+            raise TransportError("liaison interrompue", "link")
+        return "ok"
+
+    assert transport._with_conn("p", action) == "ok"
+    assert all(conn.closed for conn in stale[:2]), "les liaisons au repos restantes doivent être fermées"

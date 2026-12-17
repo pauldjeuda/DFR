@@ -20,7 +20,7 @@ from .protocol import Body, ProtocolError, file_chunks, recv_header, send_body, 
 from .trust import TrustStore
 
 SUPPORTED = (PROTOCOL_VERSION,)
-RPC_OPS = {"list", "stat", "hash", "record", "apply-delete", "mkdir", "apply-rename", "save-conflict", "restore-conflict"}
+RPC_OPS = {"list", "digest", "stat", "hash", "record", "apply-delete", "mkdir", "apply-rename", "save-conflict", "restore-conflict"}
 MAX_CONNECTIONS = 64
 IDLE_TIMEOUT = 120
 

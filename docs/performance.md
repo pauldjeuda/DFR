@@ -63,7 +63,63 @@ Seuils : ceux de `docs/exigences-trace.md`, **inchangés**.
 | 10 000 fichiers (200 o) convergés sur 3 nœuds, files vides | critère d'essai : < 900 s | 625 s (réconciliation 300 s) ; 441 s avec réconciliation 60 s | **Tenu** (lent : voir ci-dessous) |
 | Mémoire résidente par démon à 10 000 fichiers | < 50 Mo (cible « à confirmer ») | 72 / 70 / 78 Mio | **NON tenu** |
 | CPU moyen au repos à 10 000 fichiers (fenêtre de 310 s) | < 2 % d'un cœur (cible « à confirmer ») | 14,7 / 14,1 / 14,5 % | **NON tenu** |
+| — après optimisation (chantier perf, PR #11), mêmes conditions : convergence 10 000 fichiers | critère d'essai : < 900 s | 94 s | **Tenu** |
+| — après optimisation : mémoire résidente (RSS) à 10 000 fichiers | < 50 Mo | 64 / 53 / 56 Mio | **NON tenu** en RSS ; voir mémoire privée ci-dessous |
+| — après optimisation (avant correctif des liaisons mortes) : CPU au repos (310 s) | < 2 % d'un cœur | 3,1 / 6,3 / 7,4 % | **NON tenu** |
+| — final (PR #11) : mémoire **privée** à 10 000 fichiers | < 50 Mo (mesure précisée par le propriétaire) | 48 / 34 / 33 Mio (autres essais : 42/30/33 ; 53/45/39) | **Tenu, marge faible et variable** |
+| — final (PR #11) : CPU au repos (310 s) | < 2 % d'un cœur | 0,4 / 0,5 / 0,5 % (win : 0,45–0,48 %) | **Tenu** |
 | Débit gros fichier, connexions | voir C3 ci-dessus (1 Gio en 1,9 s en local) ; **nombre de connexions non mesuré** | — | **Non vérifié** |
+
+## Chantier d'optimisation (PR #11) — mesuré, seuils inchangés
+
+Cause trouvée par profilage (cProfile, 3 000 fichiers, une réconciliation : 7,5 s de CPU) : chaque passage envoyait **un `stat`
+par fichier et par pair** et ré-enregistrait (commit) chaque fichier. Correctifs : (1) l'inventaire déjà reçu du pair sert de
+réponse (0 `stat` par fichier) ; (2) plus de commit quand rien ne change ; (3) opération `digest` : si l'empreinte d'arbre du pair
+égale la nôtre, l'inventaire n'est pas demandé ; un passage complet est refait tous les 12 passages (≈ 1 h) ; (4) les fichiers
+inchangés (taille, mtime, inode) et identiques chez tous les pairs ne repassent plus par `_sync_path`.
+Résultat sur 3 démons réels, 10 000 fichiers (`test_01c`, un seul essai par état — dispersion non mesurée) :
+convergence 625 → 94 s ; RSS 72/70/78 → 64/53/56 Mio ; CPU « au repos » 14,7/14,1/14,5 → 3,1/6,3/7,4 %.
+**Les deux seuils (mémoire < 50 Mo, CPU < 2 %) restent non tenus**, `test_01c` échoue donc toujours, volontairement.
+Diagnostic complémentaire (journal `reconcile_pass`, ajouté : durée, CPU et pairs « rapides » de chaque passage) :
+* un passage **rapide avec tous les pairs coûte 0,3 à 0,6 s de CPU** à 10 000 fichiers (état stable) ; avec une
+  réconciliation toutes les 60 s, le CPU moyen mesuré sur 120 s est ≈ 1 % sur les 3 nœuds (un essai) ;
+* la fenêtre de 310 s de `test_01c`, qui démarre ≈ 2 min après la convergence, contient encore **un passage non rapide**
+  (7 à 21 s de CPU : les empreintes d'arbre diffèrent encore transitoirement entre nœuds, cause non élucidée) ; c'est lui
+  qui fait dépasser 2 % (2,6 / 5,2 / 6,4 % sur un second essai). Sur 3 000 fichiers, les trois bases sont identiques 60 s
+  après la convergence ;
+* **mémoire** : 41 Mio mesurés à 0 fichier (≈ 31 Mio d'imports : cryptography, Flask…) ; à 10 000 fichiers 53–75 Mio selon
+  le moment (pic pendant les passages complets). Le seuil de 50 Mo ne laisse que ≈ 9 Mio pour l'inventaire : il n'est pas
+  atteignable sans changer l'architecture (inventaire par pages) ou sans relever le seuil, *décision du propriétaire* — non modifié.
+
+**Pagination de l'inventaire (demandée) : déjà en place** sur le fil (`list` par pages, `next`) depuis la correction de la trame
+de 1 Mio ; elle borne la trame, pas le RSS. Mesure en processus (5 000 fichiers, `tracemalloc`) : un passage complet fait
+monter le pic Python de ≈ 10 Mio, et `malloc_trim(0)` rend l'essentiel du RSS gagné : le surplus est donc **transitoire**
+(allocateur), pas de la donnée vivante. J'ai essayé `gc.collect()` + `malloc_trim(0)` en fin de passage sur 3 démons réels :
+RSS 66 / 59 / 68 Mio (contre 64 / 53 / 56 sans), CPU 2,4 / 2,6 / 3,0 % — **aucun gain mesurable** ; changement abandonné
+(non livré). Le RSS relevé 93 s après le début vient surtout de la rafale d'indexation initiale (la première passe coûte
+≈ 20 s de CPU et se fait pendant la rafale), pas d'un passage de réconciliation.
+
+**Profil mémoire d'un vrai démon pendant la rafale de 10 000 fichiers** (`tracemalloc` temporaire, retiré ; `smaps` du processus) :
+* la donnée Python vivante est **faible : 1,3 à 3 Mio** (pic ≤ 3 Mio) ; ni les files `pending`/`queued_pushes` ni l'inventaire
+  ne sont en cause ;
+* `MALLOC_ARENA_MAX=2` : sans effet (65 / 54 / 55 Mio contre 64 / 53 / 56) ;
+* le RSS d'un démon **inclut ≈ 24 Mio de pages de bibliothèques partagées** (interpréteur Python, `cryptography`), communes
+  à tous les processus Python du système. Mémoire privée (anonyme) mesurée à 10 000 fichiers : node-a 41 Mio, node-b 30 Mio ;
+  PSS (part proportionnelle) : 48 et 36 Mio. node-a (qui indexe l'arbre d'origine) a un tas de ≈ 12 Mio, b ≈ 10 Mio.
+
+Conclusion : au sens **RSS**, le seuil de 50 Mo n'est pas tenu (53–65 Mio) ; au sens **mémoire privée/PSS** il est tenu sur
+b et c et frôlé sur a (PSS 48). Le texte du seuil (« < 50 Mo par démon ») ne dit pas quelle mesure : **ambiguïté d'exigence
+à trancher par le propriétaire**. Le test garde le RSS (mesure la plus sévère) ; aucun seuil ni mesure modifié.
+
+**Cause du passage non rapide : trouvée et corrigée.** Le journal `reconcile_pass` donne désormais la raison de chaque repli sur
+l'inventaire complet. Les bases des 3 nœuds sont identiques (vérifié en lisant les `state.db` toutes les 15 s) ; le repli venait de
+`digest failed: TransportError` (« Broken pipe ») : le pair avait fermé les liaisons restées au repos, et la reprise unique
+de `Transport._with_conn` retombait sur une autre liaison morte du lot. Correctif : à la première liaison réutilisée morte, toutes
+les liaisons au repos de ce pair sont fermées et une neuve est ouverte (test unitaire, qui échoue sans le correctif). Résultat : tous les passages de la fenêtre sont rapides (0,3–0,6 s)
+et le CPU au repos tombe à 0,4–0,5 % (3 mesures, dont `test_01c` qui passe).
+**Réserves** : la mémoire privée varie d'un essai à l'autre (33 à 53 Mio selon le nœud et le moment ; le nœud d'origine,
+qui indexe l'arbre, est le plus gros) ; un essai sur quatre a dépassé 50 Mio. Les mesures sont peu nombreuses, sur un seul
+environnement (Ubuntu 24.04, boucle locale).
 
 ## Lecture honnête et correctifs proposés (non implémentés dans C7)
 

@@ -74,9 +74,13 @@ class ControlHandler(socketserver.StreamRequestHandler):
 NET_COMMANDS = {"summary", "file-states", "resolve-conflict", "discover", "pair-start", "pair-cancel", "pair-status", "pair-join", "revoke", "firewall"}
 
 
+FULL_RECONCILE_EVERY = 12  # un passage sur 12 compare tout l'inventaire (≈ 1 h avec l'intervalle par défaut de 300 s)
+
+
 class DFRDaemon:
     root_status = safety.RootStatus(True)
     _root_checked = 0.0
+    _remote_hint: dict = {}  # inventaires des pairs pendant une réconciliation (vide sinon)
     held_paths: frozenset = frozenset()  # suppressions distantes suspendues pendant la réconciliation en cours
     batch_gate_done = False
     user_confirmed = False  # vrai pendant l'application d'un lot de suppressions confirmé par l'utilisateur
@@ -384,6 +388,44 @@ class DFRDaemon:
         else:
             shutil.copy2(source, target)
 
+    def _inventory_from_state(self) -> dict:
+        """Inventaire d'un pair d'empreinte identique à la nôtre : ce que nous savons déjà, marqué `assumed`."""
+        files = []
+        for row in self.state.db.execute("SELECT path,sha256,vv,kind FROM files"):
+            files.append({"path": row["path"], "sha256": row["sha256"], "vv": versions.parse(row["vv"]),
+                          "type": "dir" if row["kind"] == "dir" else "file", "assumed": True})
+        return {"files": files, "tombstones": []}
+
+    def _matches_peer_inventory(self, peer_id, rel, digest, stat, old) -> bool:
+        """Vrai si l'inventaire du pair (réconciliation en cours) décrit déjà ce fichier à l'identique."""
+        entry = self._remote_hint.get(peer_id, {}).get(rel)
+        if not entry or entry.get("dirty") or entry.get("sha256") != digest or entry.get("type") not in ("file", "symlink"):
+            return False
+        if not entry.get("assumed") and (entry.get("mode") is None or int(entry["mode"]) != statmod.S_IMODE(stat.st_mode)):
+            return False
+        local_vv = versions.parse(old["vv"]) if old else {}
+        return bool(local_vv) and versions.parse(entry.get("vv")) == local_vv
+
+    def _unchanged_everywhere(self, rel: str, path: Path, row, quiet: set) -> bool:
+        """Réconciliation : vrai si ce fichier est déjà identique localement (taille, mtime, inode = ligne en base) ET chez
+        chaque pair (inventaire reçu ou supposé identique), sans rien à confirmer : `_sync_path` n'apprendrait rien (C7+)."""
+        if row is None or row["kind"] != "file" or rel in quiet or row["synced_sha256"] != row["sha256"]:
+            return False
+        try:
+            st = path.lstat()
+        except OSError:
+            return False
+        if not statmod.S_ISREG(st.st_mode) or (row["size"], row["mtime_ns"], row["inode"]) != (st.st_size, st.st_mtime_ns, st.st_ino):
+            return False
+        if not self.config.peers or rel in self.confirmed_peers:
+            return False
+        for peer_id in self.config.peers:
+            if not self._matches_peer_inventory(peer_id, rel, row["sha256"], st, row):
+                return False
+        for peer_id in self.config.peers:
+            self.retries.pop((peer_id, rel), None)
+        return True
+
     def _sync_path(self, rel: str, force_hash: bool = False, confirmed: bool = False):
         source = self.safe_path(rel)
         if not source.exists() and not source.is_symlink():
@@ -444,6 +486,13 @@ class DFRDaemon:
                 stat = source.lstat(); digest = current_digest
                 old = self.state.file(rel)
                 local_changed = old is None or old["synced_sha256"] != digest
+                if self._matches_peer_inventory(peer_id, rel, digest, stat, old):
+                    # Réconciliation : l'inventaire que ce pair vient d'envoyer décrit exactement ce fichier (même contenu,
+                    # mode et vecteur). L'interroger une 2e fois n'apprendrait rien : on économise un aller-retour par fichier.
+                    self.retries.pop((peer_id, rel), None)
+                    self._close_reviews(peer_id, rel)
+                    self._confirm_peer(rel, peer_id, digest)
+                    continue
                 remote = self.transport.stat(peer_id, rel)
                 self.retries.pop((peer_id, rel), None)
                 remote_hash = remote.get("sha256") if remote.get("exists") else None
@@ -537,7 +586,11 @@ class DFRDaemon:
         stat = source.lstat(); digest = self.state.fingerprint(source, rel, force=force_hash)
         for batch in self.queued_pushes.values():
             if rel in batch: batch[rel] = (digest, stat.st_mtime_ns, stat.st_size, statmod.S_IMODE(stat.st_mode))
-        self.state.record_file(rel, stat.st_size, stat.st_mtime_ns, digest, synced=False, inode=stat.st_ino)
+        row = self.state.file(rel)
+        unchanged = (row is not None and row["sha256"] == digest and row["size"] == stat.st_size
+                     and row["mtime_ns"] == stat.st_mtime_ns and row["inode"] == stat.st_ino and row["kind"] == "file")
+        if not unchanged or self.state.tombstone(rel) is not None:  # réécrire une ligne identique coûte un commit par fichier
+            self.state.record_file(rel, stat.st_size, stat.st_mtime_ns, digest, synced=False, inode=stat.st_ino)
         for peer_id in tuple(self.confirmed_peers.get(rel, ())): self._confirm_peer(rel, peer_id, digest)
         if not self.config.peers:
             self.state.db.execute("UPDATE files SET synced_sha256=? WHERE path=?", (digest, rel)); self.state.db.commit()
@@ -752,6 +805,9 @@ class DFRDaemon:
         return True
 
     def _close_reviews(self, peer_id, rel):
+        if not self.state.db.execute("SELECT 1 FROM conflicts WHERE kind='review' AND status='open' AND path=? AND loser=? LIMIT 1",
+                                     (rel, peer_id)).fetchone():
+            return  # rien à clore : évite un commit par fichier et par pair
         self.state.db.execute("UPDATE conflicts SET status='restored' WHERE kind='review' AND status='open' AND path=? AND loser=?",
                               (rel, peer_id))
         self.state.db.commit()
@@ -894,9 +950,11 @@ class DFRDaemon:
         confirmed = self.confirmed_peers.setdefault(rel, set())
         confirmed.add(peer_id)
         if set(self.config.peers).issubset(confirmed):
-            if self.state.file(rel) is not None:
-                self.state.db.execute("UPDATE files SET synced_sha256=? WHERE path=?", (digest, rel))
-                self.state.db.commit()
+            row = self.state.file(rel)
+            if row is not None:
+                if row["synced_sha256"] != digest:  # inutile (et coûteux : un commit) si c'est déjà noté
+                    self.state.db.execute("UPDATE files SET synced_sha256=? WHERE path=?", (digest, rel))
+                    self.state.db.commit()
                 self.confirmed_peers.pop(rel, None)
 
     def _handle(self, kind, rel, cookie):
@@ -1037,9 +1095,29 @@ class DFRDaemon:
         if self.paused or not self.root_status.ok: return
         remote_indexes = {}
         remote_tombstones = {}
+        fast_peers, full_reasons = [], {}
+        # Passage « rapide » (C7+) : un pair dont l'empreinte d'arbre est identique à la nôtre n'a rien de différent à nous
+        # apprendre ; on évite de lui demander (et de lui faire calculer) tout l'inventaire. Un passage complet est refait
+        # périodiquement par sécurité, et dès que l'empreinte diffère ou que le pair ne connaît pas l'opération.
+        self._reconcile_passes = getattr(self, "_reconcile_passes", 0) + 1
+        full_pass = (self._reconcile_passes - 1) % FULL_RECONCILE_EVERY == 0
+        local_digest = None if full_pass else self.state.tree_digest()[0]
         for peer_id in self.config.peers:
             try:
-                snapshot = self.transport.list(peer_id)
+                snapshot = None
+                full_reasons[peer_id] = "periodic"
+                if local_digest is not None:
+                    try:
+                        if self.transport.digest(peer_id).get("digest") == local_digest:
+                            snapshot = self._inventory_from_state()
+                            fast_peers.append(peer_id)
+                        else:
+                            full_reasons[peer_id] = "digest differs"
+                    except Exception as exc:  # noqa: BLE001 - pair injoignable ou ancien : le passage complet le dira
+                        snapshot = None
+                        full_reasons[peer_id] = f"digest failed: {type(exc).__name__}"
+                if snapshot is None:
+                    snapshot = self.transport.list(peer_id)
                 self.retries.pop((peer_id, ""), None)
                 previous = self.state.db.execute("SELECT last_success FROM peers WHERE id=?", (peer_id,)).fetchone()
                 if safety.peer_is_stale(self.config, previous["last_success"] if previous else None):
@@ -1063,13 +1141,23 @@ class DFRDaemon:
                 self._peer_error(peer_id, "", exc)
         self.held_paths = frozenset().union(*held_by_peer.values()) if held_by_peer else frozenset()
         self.batch_gate_done = True
+        self._remote_hint = remote_indexes
+        started, cpu0 = time.monotonic(), time.process_time()
         try:
             self._reconcile_apply(remote_indexes, remote_tombstones, tomb_paths, held_by_peer)
         finally:
             self.held_paths, self.batch_gate_done = frozenset(), False
+            self._remote_hint = {}
+            self.log("info", "reconcile_pass", detail=f"pass {self._reconcile_passes}, {time.monotonic() - started:.1f} s, "
+                     f"{time.process_time() - cpu0:.1f} s CPU, fast with: {','.join(sorted(fast_peers)) or '-'}; "
+                     f"full list: {', '.join(f'{p} ({r})' for p, r in sorted(full_reasons.items()) if p not in fast_peers) or '-'}")
 
     def _reconcile_apply(self, remote_indexes, remote_tombstones, tomb_paths, held_by_peer):
         local_paths = set()
+        rows = {r["path"]: r for r in self.state.db.execute(
+            "SELECT path,size,mtime_ns,inode,kind,sha256,synced_sha256,vv FROM files")}
+        quiet = {r[0] for r in self.state.db.execute("SELECT path FROM tombstones")}
+        quiet.update(r[0] for r in self.state.db.execute("SELECT path FROM conflicts WHERE kind='review' AND status='open'"))
         for base, dirs, files in os.walk(self.config.root, followlinks=False):
             link_dirs = [d for d in dirs if (Path(base) / d).is_symlink()]
             dirs[:] = [d for d in dirs if d != ".dfr" and d not in link_dirs]
@@ -1089,7 +1177,9 @@ class DFRDaemon:
                 try:
                     rel = path.relative_to(self.config.root).as_posix()
                     if any(fnmatch.fnmatch(path.name, pattern) for pattern in self.config.excludes): continue
-                    local_paths.add(rel); self._sync_path(rel)
+                    local_paths.add(rel)
+                    if self._unchanged_everywhere(rel, path, rows.get(rel), quiet): continue
+                    self._sync_path(rel)
                 except Exception as exc: self.log("error", "reconcile_error", str(path), detail=str(exc))
         # Fichiers connus mais disparus du disque : suppression locale, soumise au garde-fou.
         missing = []

@@ -152,7 +152,7 @@ def remote(config, operation, values, state=None):
                     # serait alors jugée « concurrente » et le fichier reviendrait.
                     rows.append({"path": rel, "size": st.st_size, "mtime_ns": st.st_mtime_ns,
                                  "sha256": digest, "vv": versions.parse(row["vv"]) if row else {},
-                                 "dirty": row is None or row["sha256"] != digest,
+                                 "dirty": row is None or row["sha256"] != digest, "mode": statmod.S_IMODE(st.st_mode),
                                  "type": "symlink" if p.is_symlink() else "file"})
                 except (OSError, ValueError): continue
             result = {**header, "files": rows, "next": more}
@@ -160,6 +160,9 @@ def remote(config, operation, values, state=None):
                 tombs = state.db.execute("SELECT path,mtime_ns,node,vv FROM tombstones").fetchall()
                 result["tombstones"] = [{**dict(r), "vv": versions.parse(r["vv"])} for r in tombs]
             return result
+        if operation == "digest":
+            digest, count = state.tree_digest()
+            return {"digest": digest, "count": count, "node": config.node_id, "server_time_ns": time.time_ns()}
         if operation == "stat":
             rel = values[0]; p = safe_path(config, rel, allow_root=True)
             if not p.exists() and not p.is_symlink():
