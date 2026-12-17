@@ -319,7 +319,7 @@ jobs:
           test "$(dpkg-deb -f dfr_*_all.deb Version)" = "${GITHUB_REF_NAME#v}"
 
       - name: Attester la provenance du paquet
-        uses: actions/attest-build-provenance@v3
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: dist/dfr_*_all.deb
 
