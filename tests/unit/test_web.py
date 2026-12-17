@@ -190,3 +190,24 @@ def test_peer_configuration_can_be_updated_and_rejects_invalid_entries(tmp_path,
     response = client.put("/api/config/peers", json={"peers": [{"id": "node-a", "target": "dfr@node-a"}]})
     assert response.status_code == 400
     assert "propre pair" in response.json["error"]
+
+
+def test_upload_through_the_app_is_seen_by_the_inotify_watcher(tmp_path, monkeypatch):
+    """Régression (trouvée par le workflow CRUD) : un fichier importé par l'application n'émettait qu'un IN_CREATE (lien dur),
+    que le démon ignore : il n'était répliqué qu'à la réconciliation suivante (jusqu'à 5 min). Il doit émettre un « write »."""
+    import time
+
+    from dfr.watcher import Watcher
+
+    root = tmp_path / "data"
+    root.mkdir()
+    monkeypatch.setattr(web, "control", lambda config, command, args=None: {})
+    client = csrf_client(web.create_app(str(write_config(tmp_path))))
+    watcher = Watcher(root, ["*.tmp"])
+    response = client.post("/api/files/upload", data={"parent": "", "files": (BytesIO(b"contenu"), "importe.txt")},
+                           content_type="multipart/form-data")
+    assert response.status_code == 201
+    time.sleep(0.3)
+    events = watcher.read()
+    assert ("write", "importe.txt") in {(kind, rel) for kind, rel, _ in events}, events
+    assert not any(rel.endswith(".tmp") for _, rel, _ in events), "le fichier temporaire ne doit jamais être signalé"

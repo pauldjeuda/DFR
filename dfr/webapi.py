@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import configparser
+import filecmp
 import hashlib
 import hmac
 import json
@@ -375,8 +376,16 @@ def register(app, config, config_file: Path, control_fn):
         out = []
         base = config.root / ".dfr"
         backup = base / "versions" / rel
-        if backup.is_file():
+        current = config.root / rel
+        # `versions/` est le dernier état synchronisé : identique au fichier actuel, ce n'est pas une version à restaurer.
+        if backup.is_file() and not (current.is_file() and filecmp.cmp(backup, current, shallow=False)):
             out.append({"id": f"versions/{rel}", "kind": "ancienne", "modified": backup.stat().st_mtime, "size": backup.stat().st_size})
+        history = base / "history" / rel
+        if history.is_dir():
+            for item in history.iterdir():
+                if item.is_file():
+                    out.append({"id": f"history/{rel}/{item.name}", "kind": "ancienne", "modified": item.stat().st_mtime,
+                                "size": item.stat().st_size})
         trash = base / "trash"
         if trash.is_dir():
             for item in trash.iterdir():
