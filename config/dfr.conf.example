@@ -30,6 +30,12 @@ port = 7420
 cert = /var/lib/dfr/tls/node.crt
 key = /var/lib/dfr/tls/node.key
 peers_dir = /var/lib/dfr/tls/peers
+pair_port = 7421
+
+[discovery]
+enabled = true
+group = 239.255.77.20
+port = 7422
 
 [logging]
 level = info

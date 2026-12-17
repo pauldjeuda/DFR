@@ -1,7 +1,7 @@
 # Rapport de préparation à la production — DFR (état d'avancement)
 
-**Ce rapport est volontairement honnête : la mission complète (C0 à C8) n'est PAS terminée.** Quatre chantiers sur neuf
-sont livrés et prouvés (C0 à C3). Les cinq autres (C4 à C8) ne sont pas commencés. DFR n'est donc **pas** encore
+**Ce rapport est volontairement honnête : la mission complète (C0 à C8) n'est PAS terminée.** Cinq chantiers sur neuf
+sont livrés et prouvés (C0 à C4). Les quatre autres (C5 à C8) ne sont pas commencés. DFR n'est donc **pas** encore
 « installable en un seul `.deb` par un non-initié » : le produit fini décrit dans la mission n'existe pas à ce jour.
 
 ## 1. Chantiers → PR → état → preuves
@@ -12,7 +12,7 @@ sont livrés et prouvés (C0 à C3). Les cinq autres (C4 à C8) ne sont pas comm
 | C1 Garde-fous | [#2](https://github.com/pauldjeuda/DFR/pull/2) (base : #1) | **Livré** (unitaire + simulation en processus + démon réel ; conteneurs non vérifiés) | 80 tests ; `docs/securite-des-donnees.md` |
 | C2 Vecteurs de versions | [#3](https://github.com/pauldjeuda/DFR/pull/3) (base : #2) | **Livré** (idem) | 298 tests, dont 200 graines de convergence 2–5 nœuds, horloges ±1 h |
 | C3 Transport TLS mutuel | [#4](https://github.com/pauldjeuda/DFR/pull/4) (base : #3) | **Livré** (unitaire + 3 nœuds réels en processus sur TLS ; conteneurs non vérifiés) | 350 tests (Python 3.10/3.12/3.13), `docs/performance.md`, `docs/protocole-reseau.md` ; SSH/rsync supprimés |
-| C4 Découverte et appairage | — | **Non commencé** | — |
+| C4 Découverte et appairage | [#5](https://github.com/pauldjeuda/DFR/pull/5) (base : #4) | **Livré** (unitaire + 2 vrais démons ; réseau multicast réel non vérifié) | 369 tests ; SPAKE2 P-256, `docs/protocole-reseau.md` |
 | C5 Installation zéro configuration | — | **Non commencé** | — |
 | C6 Interface web (14 écrans) et API | — | **Non commencé** | — |
 | C7 Qualification pannes/charge/distributions | — | **Non commencé** (Docker indisponible dans l'environnement de travail) | — |
@@ -42,8 +42,7 @@ suivent le format prévu pour `GET /api/status` et `GET /api/safety` (C6), afin 
 ## 4. Écarts connus, risques résiduels, éléments non vérifiés
 
 **Écarts avec la mission**
-* Le produit n'est pas encore installable sans configuration : l'échange des certificats entre nœuds se fait encore à
-  la main (`dfr-ctl identity` / `trust`) en attendant l'appairage par code de C4 ; le `.deb` n'a **pas** été reconstruit ni
+* Le produit n'est pas encore installable sans configuration : l'appairage existe en ligne de commande (`dfr-ctl pair-start` / `pair-join`), l'assistant graphique relève de C6 ; le `.deb` n'a **pas** été reconstruit ni
   installé ici (écarts E5, E13, E14 de l'état des lieux).
 * Messages de commit de C0 en français alors que l'historique est en anglais ; les suivants sont en anglais.
 * Non ajouté : `LICENSE` / `debian/copyright` (le champ licence de la mission était vide ; un gabarit `TODO-LICENCE`
@@ -98,7 +97,7 @@ suivent le format prévu pour `GET /api/status` et `GET /api/safety` (C6), afin 
 ## 7. Prochaines étapes recommandées (ordre de travail)
 
 1. ~~C3~~ livré.
-2. **C4** (découverte, appairage par code à 6 chiffres) puis **C5** (paquet sans configuration, groupe `dfr`, lanceur).
+2. ~~C4~~ livré, puis **C5** (paquet sans configuration, groupe `dfr`, lanceur).
 3. **C6** (API + 14 écrans) : sans lui, les garde-fous C1 ne sont pas utilisables par un non-initié.
 4. **C7** (qualification sur Docker/VM), puis **C8** (licence, guide utilisateur, `CHANGELOG`, version 0.2.0).
 
@@ -108,3 +107,10 @@ suivent le format prévu pour `GET /api/status` et `GET /api/safety` (C6), afin 
 2. [#2 — C1 : garde-fous (relecture attentive de `dfr/daemon.py`)](https://github.com/pauldjeuda/DFR/pull/2)
 3. [#3 — C2 : vecteurs de versions](https://github.com/pauldjeuda/DFR/pull/3)
 4. [#4 — C3 : transport TLS 1.3 mutuel](https://github.com/pauldjeuda/DFR/pull/4) (base : `feat/c2-vecteurs-de-versions`)
+
+**C4 — points d'attention** : SPAKE2 est implémenté ici en Python pur (points M et N dérivés par hachage vers la courbe,
+pas les constantes de la RFC 9382) : **non audité par un tiers**, à faire relire avant diffusion. Le multicast UDP n'a été
+testé qu'en unicast sur boucle locale (le sandbox n'a pas de second hôte) ; le pare-feu n'a été testé qu'en simulation de
+délais. Un client qui envoie du bruit sur le port d'appairage peut consommer les 5 essais (déni de service local
+limité à 5 minutes). Le code est visible de qui voit l'écran de la machine hôte : c'est voulu.
+5. [#5 — C4 : découverte et appairage](https://github.com/pauldjeuda/DFR/pull/5) (base : C3)

@@ -14,7 +14,7 @@ consignées dans `docs/performance.md` (chantiers C3 et C7).
 | F5 | Push temps réel + pull de réconciliation | M | C3/C7 | `tests/unit/test_sync_engine.py` | Partiel |
 | F6 | LWW avec conservation du perdant | M | C2 | — (propriétés en C2) | À faire |
 | F7 | Journalisation de toutes les opérations | M | C6 | `tests/unit/test_web.py` (filtres/export) ; C1 journalise `safety_pending`, `root_unavailable`, `review_needed` | Partiel |
-| F8 | Authentification par clés, utilisateur dédié | M | C3 | remplacé par TLS 1.3 mutuel : `tests/unit/test_net.py` (pair inconnu, certificat expiré, identité changée, chemins) ; shell `dfr` = `nologin` | Couvert (unitaire) ; appairage par code en C4 |
+| F8 | Authentification par clés, utilisateur dédié | M | C3/C4 | remplacé par TLS 1.3 mutuel : `tests/unit/test_net.py` (pair inconnu, certificat expiré, identité changée, chemins) ; shell `dfr` = `nologin` | Couvert (unitaire) ; appairage par code en C4 |
 | F9 | Intégrité après réplication | M | C1 | `test_300_mib_file_is_fully_hashed_without_meta_fallback`, `test_hash_is_streamed_not_loaded_in_memory`, `test_corrupted_transfer_is_rejected_before_it_reaches_the_root` | Couvert (unitaire) |
 | F10 | Redémarrage automatique systemd | M | C5/C7 | scénario 9 de C7 | À faire |
 | F11 | Interface web : état, logs, pause/reprise, resync | M | C6 | `tests/unit/test_web.py` | Partiel |
@@ -50,3 +50,13 @@ consignées dans `docs/performance.md` (chantiers C3 et C7).
 | Tombstones par acquittement, pair 8 j / 40 j | `test_tombstone_survives_retention…`, `test_peer_offline_40_days…` |
 | SHA-256 des gros fichiers | `test_300_mib_file…` |
 | Répertoires vides | `test_empty_directories_are_created_and_deleted_on_peers` |
+
+## Découverte et appairage (C4, exigences du prompt)
+
+| Exigence | Test |
+|---|---|
+| Code à 6 chiffres, 5 min, 5 essais, usage unique | `test_wrong_code_is_refused_and_locks_after_five_attempts`, `test_code_expires_after_five_minutes`, `test_pairing_exchanges_certificates_and_forbids_reuse` |
+| Code non exposé à une attaque hors ligne / intermédiaire | `tests/unit/test_c4_pairing.py` (SPAKE2, `test_man_in_the_middle_without_the_code_is_detected`) |
+| Découverte UDP sans fuite de données | `test_discovery_*` |
+| Pare-feu : détecter, ne jamais modifier | `test_firewall_*` |
+| Révocation | `test_two_real_daemons_pair_replicate_then_revoke`, `test_revoked_peer_is_cut_off_on_a_live_connection` |

@@ -62,9 +62,24 @@ class TrustStore:
         os.replace(tmp, self.directory / f"{peer_id}.crt")
         return fp
 
+    def set_address(self, peer_id: str, host: str, port: int) -> None:
+        """Adresse d'un pair appairé (utilisée si le pair n'est pas déclaré dans dfr.conf)."""
+        import json
+        tmp = self.directory / f".{peer_id}.json.tmp"
+        tmp.write_text(json.dumps({"host": host, "port": int(port)}), encoding="utf-8")
+        os.replace(tmp, self.directory / f"{peer_id}.json")
+
     def remove(self, peer_id: str) -> bool:
-        try:
-            (self.directory / f"{peer_id}.crt").unlink()
-            return True
-        except FileNotFoundError:
-            return False
+        """Révoque un pair : son certificat n'est plus accepté dès la prochaine connexion."""
+        found = False
+        for suffix in (".crt", ".json"):
+            try:
+                (self.directory / f"{peer_id}{suffix}").unlink()
+                found = found or suffix == ".crt"
+            except FileNotFoundError:
+                pass
+        return found
+
+    def paired(self) -> dict[str, str]:
+        """id du pair → empreinte de son certificat."""
+        return {peer: fp for fp, peer in self.snapshot()[0].items()}
