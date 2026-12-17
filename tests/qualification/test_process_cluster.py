@@ -66,7 +66,9 @@ def test_01e_deletion_right_after_arrival_is_never_lost(tmp_path, attempt):
         a, b, c = m
         (a.root / "reste.txt").write_text("r" * 100)
         (a.root / "f.txt").write_text("v1")
-        wait_for(lambda: (b.root / "f.txt").exists(), 15, 0.002, "arrivée sur b")
+        # « reste.txt » doit être arrivé aussi : supprimer l'UNIQUE fichier d'un dossier déclenche, voulu, la protection
+        # « dossier partagé vide » (C1) et ne teste plus la propagation d'une suppression.
+        wait_for(lambda: (b.root / "f.txt").exists() and (b.root / "reste.txt").exists(), 15, 0.002, "arrivée sur b")
         (b.root / "f.txt").unlink()  # suppression immédiate par l'utilisateur de b
         wait_for(lambda: not any((n.root / "f.txt").exists() for n in (a, b, c)), 30, 0.5, "suppression propagée")
         time.sleep(8)  # aucune résurrection tardive (renvoi tardif d'un pair)

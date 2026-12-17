@@ -81,3 +81,69 @@ def test_deleting_a_whole_folder_removes_it_on_the_other_machine(pair):
     a.remove("Projets")
     sync_all(a.cluster, 6)
     assert not (b.root / "Projets").exists() and (b.root / "racine.txt").exists()
+
+
+def test_a_file_deleted_by_the_user_is_not_pushed_back_before_the_daemon_notices(pair):
+    """Régression qualification 01e (≈ 1 essai sur 8) : suppression juste après l'arrivée, un autre pair repousse le fichier
+    avant que le démon ait traité l'événement → le fichier ressuscitait. Le marqueur pris à l'événement doit le refuser."""
+    from dfr import history
+    a, b = pair
+    a.write("f.txt", "v1")
+    a.tick(); b.tick(); a.reconcile(); b.reconcile()
+    assert (b.root / "f.txt").exists()
+    (b.root / "f.txt").unlink()
+    assert not history.local_delete_pending(b.root, "f.txt")
+    b.daemon._handle("delete", "f.txt", 0)
+    assert history.local_delete_pending(b.root, "f.txt")
+    # le démon traite la suppression : le marqueur disparaît, le tombstone prend le relais
+    b.daemon._sync_path("f.txt")
+    assert not history.local_delete_pending(b.root, "f.txt")
+    assert b.daemon.state.tombstone("f.txt") is not None
+
+
+def test_delete_marker_expires_and_is_cleared_when_the_file_exists_again(pair, monkeypatch):
+    import time as time_module
+
+    from dfr import history
+    _a, b = pair
+    history.mark_local_delete(b.root, "x.txt")
+    assert history.local_delete_pending(b.root, "x.txt")
+    real = time_module.time
+    monkeypatch.setattr(time_module, "time", lambda: real() + history.LOCAL_DELETE_TTL_S + 1)
+    assert not history.local_delete_pending(b.root, "x.txt")
+    monkeypatch.undo()
+    (b.root / "x.txt").write_text("recréé")
+    b.daemon._sync_path("x.txt")
+    assert not history.local_delete_pending(b.root, "x.txt")
+
+
+def test_a_file_being_received_is_not_taken_for_a_local_modification(pair):
+    """Régression qualification 01e : pendant la réception d'un lot (une transaction), le fichier est déjà sur le disque mais
+    sa ligne n'est pas encore visible ; le démon l'enregistrait comme écrit ici ({node-b: 1}) et la suppression suivante
+    était refusée par l'émetteur ({node-a: 1} non couvert)."""
+    a, b = pair
+
+    class Flight:
+        busy = True
+        def in_flight(self, rel):
+            return self.busy
+
+    b.daemon.net = Flight()
+    b.write("arrive.txt", "contenu")  # tel que posé par le serveur, avant validation de la base
+    b.daemon._sync_path("arrive.txt")
+    assert b.daemon.state.file("arrive.txt") is None, "pas d'enregistrement tant que la réception n'est pas validée"
+    assert "arrive.txt" in b.daemon.pending, "à retraiter juste après"
+    b.daemon.net.busy = False
+    b.daemon._sync_path("arrive.txt")
+    assert b.daemon.state.file("arrive.txt") is not None
+
+
+def test_an_interrupted_download_leftover_is_removed_once_the_file_has_arrived(pair):
+    from dfr import history
+    a, b = pair
+    left = history.fetch_part_path(b.root, "lot/d25/f.bin", "abc")
+    left.parent.mkdir(parents=True, exist_ok=True)
+    left.write_bytes(b"debut")
+    history.drop_partials(b.root, "lot/d25/f.bin", "abc")
+    assert not left.exists()
+    history.drop_partials(b.root, "lot/d25/f.bin", "abc")  # idempotent

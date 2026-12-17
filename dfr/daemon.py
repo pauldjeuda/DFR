@@ -439,6 +439,12 @@ class DFRDaemon:
 
     def _sync_path(self, rel: str, force_hash: bool = False, confirmed: bool = False):
         source = self.safe_path(rel)
+        net = getattr(self, "net", None)
+        if net is not None and net.in_flight(rel):
+            # Fichier en cours de réception (posé sur le disque, enregistrement pas encore validé) : pas une modification
+            # locale. On y revient juste après, quand la base le décrit.
+            self.pending[rel] = time.monotonic() + self.config.debounce_ms / 1000
+            return
         if not source.exists() and not source.is_symlink():
             if not confirmed and not self._gate_local_deletions([rel]): return
             for batch in self.queued_pushes.values(): batch.pop(rel, None)
@@ -469,7 +475,9 @@ class DFRDaemon:
                         return
                 except Exception as exc: self._peer_error(peer_id, rel, exc)
             self.log("info", "delete", rel, result="tombstone")
+            history.clear_local_delete(self.config.root, rel)
             return
+        history.clear_local_delete(self.config.root, rel)  # le fichier existe (recréé ou jamais supprimé)
         if source.is_dir() and not source.is_symlink():
             self._sync_dir(rel)
             return
@@ -935,6 +943,7 @@ class DFRDaemon:
         if old_digest and old_digest != expected:
             self._keep_previous(rel, source)  # la version qu'on remplace reste restaurable
         temp.replace(source)
+        history.drop_partials(self.config.root, rel, expected)
         stat = source.lstat(); digest = self.state.fingerprint(source, rel, force=True)
         self._snapshot(source, rel)
         self.state.record_file(rel, stat.st_size, stat.st_mtime_ns, digest, synced=False, inode=stat.st_ino, vv=vv)
@@ -1003,6 +1012,7 @@ class DFRDaemon:
             if self._consume_remote_delete(rel): return
             if self.state.db.execute("SELECT 1 FROM tombstones WHERE path=?", (rel,)).fetchone() and not self.state.file(rel):
                 return
+            history.mark_local_delete(self.config.root, rel)  # le serveur refuse qu'on nous repousse ce fichier d'ici là
             self.pending[rel] = time.monotonic() + self.config.debounce_ms / 1000
             return
         if kind in ("write", "attrib", "move_to", "symlink", "create_dir"):

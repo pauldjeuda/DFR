@@ -9,7 +9,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import clock, versions
+from . import clock, history, versions
 from .net import BLOCK_SIZE, DELTA_MIN_SIZE
 from .net.blocks import block_hashes, diff_ranges
 from .net.client import Connection, TransportError
@@ -317,8 +317,7 @@ class Transport:
 
     # --- réception --------------------------------------------------------------
     def fetch_part(self, rel: str, expected: str | None) -> Path:
-        key = hashlib.sha256(f"{rel}\0{expected}".encode("utf-8", "surrogateescape")).hexdigest()[:32]
-        return self.config.root / ".dfr" / "tmp" / Path(rel).parent / f".fetch-{key}.part"
+        return history.fetch_part_path(self.config.root, rel, expected)
 
     def fetch(self, peer_id: str, rel: str, expected: str | None = None) -> Path:
         """Télécharge `rel` dans `.dfr/tmp/<rel>` avec reprise, delta et vérification SHA-256."""
