@@ -1,0 +1,6 @@
+# Image avec systemd comme PID 1, bâtie sur une image de qualification déjà construite (Dockerfile ou Dockerfile.proxy) :
+#   docker build -f tests/integration/Dockerfile.systemd --build-arg FROM_IMAGE=dfr-q-u2404 -t dfr-sd-u2404 .
+ARG FROM_IMAGE
+FROM ${FROM_IMAGE}
+RUN apt-get update && apt-get install -y --no-install-recommends systemd systemd-sysv dbus iproute2 && rm -rf /var/lib/apt/lists/*
+CMD ["/sbin/init"]

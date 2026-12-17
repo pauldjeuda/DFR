@@ -1,6 +1,7 @@
 """Flask HTTP server entry point, loopback by default."""
 import argparse
 import os
+import sys
 
 from .config import Config
 
@@ -15,7 +16,9 @@ def main():
     os.environ["DFR_CONFIG"] = args.config
     from gunicorn.app.wsgiapp import run
     address=f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
-    run(["--workers", "2", "--threads", "4", "--bind", address, "dfr.web:create_app()"])
+    # `run()` de gunicorn ne prend aucun argument : il lit sys.argv (l'ancien appel `run([...])` plantait au démarrage).
+    sys.argv = ["dfr-web", "--workers", "2", "--threads", "4", "--bind", address, "dfr.web:create_app()"]
+    run()
 
 
 if __name__=="__main__": main()
