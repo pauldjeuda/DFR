@@ -12,7 +12,7 @@ import threading
 import time
 from pathlib import Path
 
-from .. import cli, versions
+from .. import cli, history, versions
 from ..state import State
 from . import BLOCK_SIZE, CHUNK, PROTOCOL_VERSION, certs
 from .blocks import block_hashes
@@ -178,6 +178,11 @@ class Session:
             self._check_replaceable(state, rel, p, sha, entry)
             cli.remote(self.config, "begin-apply", [rel, sha, str(mtime_ns)], state)
             p.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                if State.digest(p) != sha:
+                    history.keep_previous(self.config.root, rel, p)  # le contenu remplacé reste restaurable
+            except OSError:
+                pass
             os.replace(part, p)
             cli.remote(self.config, "record", [rel, sha, str(mtime_ns), str(int(entry["size"])),
                                                versions.dump(entry.get("vv") or {})], state)

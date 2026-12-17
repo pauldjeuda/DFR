@@ -11,7 +11,7 @@ import os
 import shutil
 from pathlib import Path
 
-from dfr import safety, versions
+from dfr import history, safety, versions
 from dfr.cli import remote
 from dfr.config import Config
 from dfr.daemon import DFRDaemon
@@ -91,6 +91,8 @@ class SimTransport:
             if tmp.exists() or tmp.is_symlink(): tmp.unlink()
             shutil.copy2(src, tmp, follow_symlinks=False)
             self.bytes_sent += size
+            if dst.is_file() and not dst.is_symlink() and State.digest(dst) != digest:
+                history.keep_previous(peer.config.root, rel, dst)  # comme NetServer._finalize
             tmp.replace(dst)
             remote(peer.config, "record", [rel, digest, str(mtime_ns), str(size),
                                            versions.dump(self.node.daemon.state.file_vv(rel))])

@@ -4,6 +4,10 @@ Format inspiré de « Keep a Changelog ». Aucune version n'est publiée : le ta
 
 ## [0.2.0] — 2026-12-16 (non publiée)
 
+### Corrigé
+- « Restaurer » ne proposait que le contenu actuel : les anciens contenus sont désormais conservés (`.dfr/history`, 10 par fichier).
+- Un fichier importé depuis l'application n'était répliqué qu'à la réconciliation suivante (jusqu'à 5 min).
+
 ### Ajouté
 - Licence MIT (titulaire : Paul DJEUDA).
 - Transport TLS 1.3 à authentification mutuelle ; identité d'un appareil = empreinte SHA-256 de son certificat.

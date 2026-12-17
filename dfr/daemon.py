@@ -15,7 +15,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from logging.handlers import WatchedFileHandler
 from pathlib import Path
 
-from . import clock, safety, versions
+from . import clock, history, safety, versions
 from .config import Config
 from .net import firewall, pairing
 from .net.discovery import Discovery
@@ -74,6 +74,7 @@ class ControlHandler(socketserver.StreamRequestHandler):
 NET_COMMANDS = {"summary", "file-states", "resolve-conflict", "discover", "pair-start", "pair-cancel", "pair-status", "pair-join", "revoke", "firewall"}
 
 
+HISTORY_KEEP = history.HISTORY_KEEP  # versions précédentes conservées par fichier (`.dfr/history/<chemin>/<horodatage>`)
 FULL_RECONCILE_EVERY = 12  # un passage sur 12 compare tout l'inventaire (≈ 1 h avec l'intervalle par défaut de 300 s)
 
 
@@ -379,6 +380,14 @@ class DFRDaemon:
         if vv: kwargs["vv"] = vv
         return kwargs
 
+    def _keep_previous(self, rel: str, content: Path):
+        """Garde le contenu qui va être écrasé : sans cela « Restaurer » n'aurait rien d'utile à proposer (le dossier
+        `versions/` ne contient que le dernier état synchronisé). Purgé avec la corbeille ; au plus HISTORY_KEEP par fichier."""
+        try:
+            history.keep_previous(self.config.root, rel, content)
+        except OSError as exc:
+            self.log("warning", "history_failed", rel, detail=str(exc))
+
     def _snapshot(self, source: Path, rel: str):
         target = self.config.root / ".dfr" / "versions" / rel
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -479,6 +488,11 @@ class DFRDaemon:
                 # Fichier recréé après une suppression : il a « vu » cette suppression, sinon elle l'emporterait (C7).
                 tomb0 = self.state.tombstone(rel)
                 base_vv = versions.parse(tomb0["vv"]) if tomb0 is not None else {}
+            if previous and previous["kind"] == "file":
+                # Le dernier état synchronisé (`versions/`) est exactement le contenu qui vient d'être modifié : on le garde.
+                snap = self.config.root / ".dfr" / "versions" / rel
+                if snap.is_file() and not snap.is_symlink() and self.state.digest(snap) == previous["sha256"]:
+                    self._keep_previous(rel, snap)
             self.state.record_file(rel, st0.st_size, st0.st_mtime_ns, current_digest, synced=False, inode=st0.st_ino,
                                    vv=versions.bump(base_vv, self.config.node_id))
         for peer_id in self.config.peers:
@@ -915,6 +929,8 @@ class DFRDaemon:
         old_digest = self.state.fingerprint(source, rel) if source.exists() or source.is_symlink() else None
         temp = self._fetch(peer_id, rel, expected)
         source.parent.mkdir(parents=True, exist_ok=True)
+        if old_digest and old_digest != expected:
+            self._keep_previous(rel, source)  # la version qu'on remplace reste restaurable
         temp.replace(source)
         stat = source.lstat(); digest = self.state.fingerprint(source, rel, force=True)
         self._snapshot(source, rel)
@@ -1252,6 +1268,16 @@ class DFRDaemon:
             self.state.db.execute("DELETE FROM tombstone_acks WHERE path=?", (rel,))
         self.state.db.execute("DELETE FROM operations WHERE ts<?", (log_cutoff,))
         self.state.db.commit()
+        history = self.config.root / ".dfr" / "history"
+        for base, _dirs, files in os.walk(history, topdown=False):
+            for name in files:
+                item = Path(base) / name
+                try:
+                    if item.lstat().st_mtime < cutoff: item.unlink()
+                except FileNotFoundError: pass
+            if Path(base) != history:
+                try: Path(base).rmdir()
+                except OSError: pass
         if self.config.trash_dir.exists():
             for base, dirs, files in os.walk(self.config.trash_dir, topdown=False):
                 for name in files:
