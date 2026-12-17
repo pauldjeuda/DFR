@@ -2,7 +2,7 @@
 
 *Rédigé le 2026-12-16, à la fin des chantiers C0 à C8.* **Verdict honnête : les neuf chantiers sont livrés sous forme de PR, mais
 DFR n'est PAS qualifié pour la production.** Les PR ne sont pas fusionnées, aucun tag n'est créé, la licence (MIT, Paul DJEUDA) vient d'être ajoutée à la demande du propriétaire,
-deux seuils de performance ne sont pas tenus, quatre scénarios de qualification et la matrice de distributions n'ont jamais été
+deux seuils de performance ne sont pas tenus (la perte de suppression a été corrigée ensuite, PR #10), quatre scénarios de qualification et la matrice de distributions n'ont jamais été
 exécutés, et le produit n'a été essayé en vrai que sur Ubuntu 24.04 sans systemd. Une CI verte ne vaut pas qualification.
 
 ## 1. Chantiers → PR → état → preuves
@@ -79,7 +79,7 @@ Détail des écarts : `docs/ui-ecarts-design.md`. Écart visuel = distance mesur
 **Risques résiduels**
 * **Pas de mot de passe** (décision produit) : toute personne qui utilise la session de la machine peut administrer DFR et
   voir/restaurer/supprimer des fichiers ; protections Host/Origin/CSRF contre les sites tiers seulement.
-* **Suppression perdue** : un fichier supprimé dans la seconde suivant son arrivée par réplication peut réapparaître (≈ 3 essais sur 20) — à corriger avant production.
+* **Suppression perdue** : **corrigée** dans la PR #10 (8 échecs sur 20 avant, 0 sur 30 après, banc en processus réels ; `docs/qualification.md` §4). Résidu : 0 échec sur 30 n'est pas une preuve d'absence ; supprimer le **seul** fichier du dossier vide la racine et DFR le restaure (protection C1, voulue).
 * **Coût à grande échelle** : réconciliation complète toutes les 300 s ; CPU ≈ 14 % et mémoire ≈ 75 Mio à 10 000 fichiers.
 * **SPAKE2 maison, non audité** ; multicast non testé en réseau réel ; un bruiteur peut bloquer l'appairage 5 minutes.
 * Delta par blocs fixes de 1 Mio : une insertion au milieu retransfère la suite du fichier.
@@ -122,6 +122,7 @@ fichiers est refusé (`root_unavailable`, voulu). **La mise à niveau par `apt i
 7. [#7 — C6 interface web](https://github.com/pauldjeuda/DFR/pull/7)
 8. [#8 — C7 qualification](https://github.com/pauldjeuda/DFR/pull/8)
 9. [PR C8 — conformité, documentation, release](https://github.com/pauldjeuda/DFR/pull/9)
+10. [PR #10 — correctif : suppression perdue après réception](https://github.com/pauldjeuda/DFR/pull/10)
 
 ## Annexe : notes détaillées par chantier (conservées de l'historique du rapport)
 
