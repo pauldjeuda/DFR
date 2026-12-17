@@ -46,7 +46,7 @@ Seuils chiffrés : latence < 2 s / < 5 s **tenue** (médiane 0,25 s). Mémoire e
 (70–78 Mio de RSS, ≈ 14 %) ; **après la PR #11** : CPU au repos 0,4–0,5 % (**tenu**, 3 mesures) et mémoire privée 33–48 Mio
 (**tenue, marge faible** : un essai à 53 Mio sur un nœud). Le propriétaire a précisé que « 50 Mo » s'entend en mémoire privée.
 **Aucun seuil n'a été modifié** ; mesures dans `docs/performance.md`.
-Couverture unitaire : **81 %** sur `dfr/` (459 tests) ; cible du projet 85 % **non atteinte**.
+Couverture unitaire : **87 %** sur `dfr/` (503 tests, instructions ; les branches ne sont pas mesurées) ; cible du projet 85 % **atteinte** (81 % avant la PR #13). Les modules les moins couverts restent `daemon.py` (70 % : boucle principale `run()` et réconciliation, exercées par la suite de qualification mais pas comptées ici) et `web.py` (79 %).
 
 ## 3. Écrans du design 01–14
 
@@ -74,7 +74,7 @@ Détail des écarts : `docs/ui-ecarts-design.md`. Écart visuel = distance mesur
 **Écarts avec la mission**
 * **Licence** : MIT, © 2026 Paul DJEUDA (`LICENSE`, `packaging/debian/copyright`, `pyproject.toml`), choisie par le propriétaire.
   Non vérifié : l'accord de tiers éventuels (employeur, autres contributeurs) sur ce choix.
-* Couverture sous la cible de 85 % (voir §2). Régression visuelle sous la cible (voir §3).
+* Régression visuelle sous la cible (voir §3). La couverture (87 %) atteint la cible depuis la PR #13.
 * Messages de commit de C0 en français ; les suivants en anglais.
 
 **Risques résiduels**
@@ -126,6 +126,7 @@ fichiers est refusé (`root_unavailable`, voulu). **La mise à niveau par `apt i
 10. [PR #10 — correctif : suppression perdue après réception](https://github.com/pauldjeuda/DFR/pull/10)
 11. PR #11 — optimisation de la réconciliation (CPU au repos 14,5 → 0,5 % ; mémoire privée 33–48 Mio ; test_01c passe)
 12. PR #12 — correctif : `dfr-web` ne démarrait pas sous systemd (2 défauts) + scénarios 9, 10, 13, 14 et matrice Ubuntu
+13. PR #13 — couverture des tests unitaires 81 % → 87 % (inotify réel, `dfrd`, socket de contrôle, notifications, pare-feu, chemins sûrs, conflits)
 
 ## Annexe : notes détaillées par chantier (conservées de l'historique du rapport)
 
@@ -154,4 +155,4 @@ tableau dans `docs/ui-ecarts-design.md`) ; le seuil n'a pas été modifié, on a
 **Non vérifié** : l'interface contre un vrai démon et deux machines (seulement un double du démon), lecteur d'écran réel, Firefox/Safari
 (Chromium seul), gunicorn en charge, téléversement de très gros fichiers, `network_access` activé de bout en bout (redémarrage réel des services),
 la CI du job e2e (non exécutée ici). Limites : colonne « Par » de l'activité approximative, pas de débit par appareil, SSE limité à 3 onglets
-par instance. Couverture globale 80 % (cible 85 % **non atteinte** : `watcher`, `service`, `web` pèsent le plus).
+par instance. Couverture globale 87 % depuis la PR #13 (cible 85 % atteinte ; elle était de 80 % ici).
