@@ -87,6 +87,11 @@ def create_app(config_path="/etc/dfr/dfr.conf"):
             else:
                 os.link(temp_name, destination)
                 os.unlink(temp_name)
+                # Un lien dur n'émet qu'IN_CREATE, que le démon ignore (il attend la fin d'une écriture) : le fichier
+                # n'aurait été répliqué qu'à la réconciliation suivante. Une ouverture en écriture suivie d'une
+                # fermeture émet IN_CLOSE_WRITE ; le contenu est déjà complet, rien n'est modifié.
+                with open(destination, "ab"):
+                    pass
         except Exception:
             try: os.unlink(temp_name)
             except FileNotFoundError: pass
