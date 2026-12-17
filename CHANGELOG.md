@@ -10,6 +10,8 @@ Format inspiré de « Keep a Changelog ». Aucune version n'est publiée : le ta
 - Un fichier importé depuis l'application n'était répliqué qu'à la réconciliation suivante (jusqu'à 5 min).
 
 ### Ajouté
+- Écran Fichiers : boutons « Modifier » (éditeur de texte), « Renommer » et « Supprimer » (avec confirmation) pour un fichier, « Renommer ce dossier » et « Supprimer ce dossier ».
+
 - Licence MIT (titulaire : Paul DJEUDA).
 - Transport TLS 1.3 à authentification mutuelle ; identité d'un appareil = empreinte SHA-256 de son certificat.
 - Appairage par code à 6 chiffres (SPAKE2), découverte des appareils du réseau local.

@@ -66,7 +66,7 @@ res=$(nodejs A download Projets/2026/rapport.txt | sed -n 's/^DOWNLOADED=//p')
 res=$(nodejs B download Projets/2026/rapport.txt | sed -n 's/^DOWNLOADED=//p')
 [ -n "$res" ] && cmp -s "$res" "$out/rapport.txt" && ok "R : téléchargement depuis B (copie répliquée) identique" || ko "R : téléchargement depuis B"
 step "R : lecture du contenu texte via l'API" "nodejs A api GET '/api/files/content?path=Projets/2026/rapport.txt' | grep -q 'Rapport annuel'"
-# U — modifier (API de l'application : l'interface n'a pas de bouton) ; versions conservées visibles dans l'interface
+# U — modifier ; versions conservées visibles dans l'interface
 step "U : « Modifier » dans l'interface (éditeur + Enregistrer)" "nodejs A edit Projets/2026/rapport.txt 'Version 2 corrigée' | grep -q '^OK'"
 d=$(wait_for 30 "[ \"\$(docker exec dfr-wB cat /srv/dfr/data/Projets/2026/rapport.txt)\" = 'Version 2 corrigée' ]") && ok "U : la modification arrive sur B en ${d} s" || ko "U : modification absente de B"
 sleep 2
@@ -77,7 +77,7 @@ step "U : « Renommer » dans l'interface" "nodejs A rename Projets/2026/rapport
 d=$(wait_for 30 "docker exec dfr-wB test -f /srv/dfr/data/Projets/2026/rapport-final.txt && ! docker exec dfr-wB test -e /srv/dfr/data/Projets/2026/rapport.txt") && ok "U : le renommage arrive sur B en ${d} s" || ko "U : renommage non répliqué"
 echo "fichier à la racine" > "$out/racine.txt"; nodejs A upload '' "$out/racine.txt" >/dev/null  # la racine ne doit pas devenir vide (protection C1)
 wait_for 30 "docker exec dfr-wB test -f /srv/dfr/data/racine.txt" >/dev/null
-# D — supprimer (API : l'interface n'a pas de bouton) ; la corbeille conserve
+# D — supprimer (boutons de l'interface) ; la corbeille conserve
 step "D : « Supprimer » dans l'interface (fichier, avec confirmation)" "nodejs A delete Projets/gros.bin | grep -q '^OK'"
 d=$(wait_for 30 "! docker exec dfr-wB test -e /srv/dfr/data/Projets/gros.bin") && ok "D : la suppression arrive sur B en ${d} s" || ko "D : suppression non répliquée"
 step "D : le fichier supprimé est récupérable dans la corbeille de B" "docker exec dfr-wB bash -c 'find /srv /var/lib/dfr -path \"*trash*\" -name \"*gros.bin*\" | grep -q .'"
