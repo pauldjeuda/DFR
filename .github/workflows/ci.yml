@@ -222,14 +222,13 @@ jobs:
               su -s /bin/sh dfr -c "dfrd --check --config /etc/dfr/dfr.conf && dfr-ctl --check --config /etc/dfr/dfr.conf"
               # la première visite redirige vers l assistant de bienvenue (302), comportement attendu
               su -s /bin/sh dfr -c "python3 -c \"from dfr.web import create_app; assert create_app().test_client().get(chr(47)).status_code in (200, 302, 303)\""
-              ls -la /etc/dfr /srv/dfr || true   # diagnostic : état avant la modification de la configuration
-              # une réinstallation conserve la configuration modifiée et les fichiers de l'utilisateur
+              # une réinstallation conserve la configuration modifiée et les fichiers de lutilisateur
               sed -i "s/^id = .*/id = test-conserve/" /etc/dfr/dfr.conf
               echo bonjour > /srv/dfr/data/garde.txt
               apt-get install -y --reinstall "./$package"
               grep -q "^id = test-conserve" /etc/dfr/dfr.conf
               dpkg -P dfr
-              test "$(cat /srv/dfr/data/garde.txt)" = bonjour   # la purge ne supprime jamais les fichiers de l'utilisateur
+              test "$(cat /srv/dfr/data/garde.txt)" = bonjour   # la purge ne supprime jamais les fichiers de lutilisateur
             '
 
       - name: Calculer les empreintes SHA-256
