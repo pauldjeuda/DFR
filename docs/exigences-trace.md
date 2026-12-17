@@ -37,7 +37,7 @@ consignées dans `docs/performance.md` (chantiers C3 et C7).
 | Couverture tests unitaires du cœur | ≥ 70 % (cible dossier) ; ≥ 85 % (objectif de ce projet) | tous | `pytest --cov` | **52 %** au départ (C0) |
 | IT-07 : 1 Go modifié sur 1 Mio | < 20 Mio transférés | C3 | `cluster_acceptance.py` (rsync) | à refaire avec TLS |
 | IT-12 : 30 min sans écho | compteur stable | C7 | — | non mesuré |
-| IT-15 : horloge +5 min | alerte émise | C2/C7 | — | non mesuré |
+| IT-15 : horloge +5 min | alerte émise (`clock_drift`) ; la décision de version n'en dépend plus | C2/C7 | `test_sequential_edit_*clock_one_hour*` | décision indépendante de l'horloge ; alerte à tester en C7 |
 | IT-17 : accès non autorisé refusé | refus journalisé | C3 | — | à faire |
 
 ## Garde-fous C1 (exigences du prompt, hors dossier de référence)
