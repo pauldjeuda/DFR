@@ -107,6 +107,13 @@ débit : `docs/performance.md`, chantier C7).
 Les répertoires (y compris vides) sont répliqués à la création et à la suppression, avec leurs tombstones. Un
 répertoire n'est supprimé chez un pair que s'il est **vide** : ses fichiers ont leurs propres suppressions.
 
+## 7. Disque plein (ajouté en C7)
+
+Quand le disque d'un appareil est plein, le fichier reçu est écrit dans `.dfr/tmp` (jamais visible dans le dossier partagé) ; si
+l'espace manque, le récepteur répond « espace disque insuffisant sur ce poste » et l'émetteur réessaie plus tard. Aucun fichier
+tronqué n'apparaît. Test : `tests/qualification` scénario 3 et `test_full_disk_on_receiver_answers_clearly_*`. **Non fait** :
+afficher cet état dans l'interface.
+
 ## Risques résiduels
 
 * Les garde-fous empêchent les pertes **de masse** ; une suppression volontaire d'un seul fichier se propage (avec

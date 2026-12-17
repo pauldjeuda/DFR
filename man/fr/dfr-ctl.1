@@ -1,0 +1,59 @@
+.TH DFR-CTL 1 "décembre 2026" "dfr 0.2.0" "Commandes DFR"
+.SH NOM
+dfr-ctl \- piloter le démon de réplication DFR
+.SH SYNOPSIS
+.B dfr-ctl
+[\fB\-\-config\fR \fIFICHIER\fR] [\fB\-\-check\fR] [\fICOMMANDE\fR [\fIARGUMENT\fR...]]
+.SH DESCRIPTION
+Dialogue avec le démon local par son socket de contrôle (réservé au groupe \fBdfr\fR). Sans commande, affiche l'état.
+Les personnes qui n'utilisent pas la ligne de commande n'en ont pas besoin : l'application « DFR » du menu fait la même chose.
+Chaque commande affiche un résultat en JSON.
+.SH COMMANDES
+.TP
+.B status, peers, conflicts, safety
+État général, appareils appairés, conflits conservés, garde-fous en attente.
+.TP
+.B logs [\-\-limit N] [\-\-offset N] [\-\-node ID] [\-\-type T] [\-\-level L] [\-\-from D] [\-\-to D]
+Journal des opérations, avec filtres.
+.TP
+.B pause, resume, resync, reload
+Suspendre, reprendre, forcer une réconciliation, relire la configuration.
+.TP
+.B restore \fIID_CONFLIT\fR
+Restaurer la version perdante d'un conflit.
+.TP
+.B confirm-deletes [ID], cancel-deletes [ID]
+Confirmer ou annuler une suppression massive suspendue.
+.TP
+.B confirm-root
+Confirmer que le dossier partagé vide ou remplacé est volontaire.
+.TP
+.B dismiss-review \fIID\fR
+Écarter un fichier « à revoir » après une longue absence d'un appareil.
+.TP
+.B pair-start, pair-cancel, pair-status
+Afficher un code à 6 chiffres (valable 5 minutes), l'annuler, voir son état.
+.TP
+.B pair-join \fIHÔTE\fR \fICODE\fR [\fIPORT\fR]
+Se joindre à un appareil qui affiche un code.
+.TP
+.B discover, firewall [\fIHÔTE\fR]
+Rechercher les appareils du réseau ; vérifier que le port est joignable.
+.TP
+.B revoke \fIID_PAIR\fR
+Retirer un appareil appairé.
+.TP
+.B identity, trust \fIID_PAIR\fR \fIFICHIER.pem\fR
+Afficher l'empreinte de ce nœud ; ajouter un certificat de pair (appairage manuel).
+.SH OPTIONS
+.TP
+.BI \-\-config " FICHIER"
+Fichier de configuration (défaut : /etc/dfr/dfr.conf).
+.TP
+.B \-\-check
+Valider la configuration et quitter.
+.SH FICHIERS
+.I /etc/dfr/dfr.conf
+.SH VOIR AUSSI
+.BR dfrd (8),
+.BR dfr-web (1)

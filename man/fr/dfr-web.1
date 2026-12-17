@@ -1,0 +1,13 @@
+.TH DFR-WEB 1 "décembre 2026" "dfr 0.2.0" "Commandes DFR"
+.SH NOM
+dfr-web \- interface web locale de DFR
+.SH SYNOPSIS
+.B dfr-web
+[\fB\-\-config\fR \fIFICHIER\fR]
+.SH DESCRIPTION
+Sert l'interface en français sur \fBhttp://127.0.0.1:8080/\fR (adresse locale uniquement par défaut ; réglage \fB[web] bind\fR).
+Lancée par systemd (\fBdfr-web.service\fR). Il n'y a pas de mot de passe : toute personne qui utilise la session de
+l'ordinateur peut administrer DFR ; les requêtes venant d'un autre site sont refusées (Host, Origin, jeton CSRF).
+.SH VOIR AUSSI
+.BR dfr-open (1),
+.BR dfrd (8)

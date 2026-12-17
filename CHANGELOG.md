@@ -1,0 +1,36 @@
+# Journal des changements
+
+Format inspiré de « Keep a Changelog ». Aucune version n'est publiée : le tag `v0.2.0` n'a **pas** été créé (décision du propriétaire).
+
+## [0.2.0] — 2026-12-16 (non publiée)
+
+### Ajouté
+- Licence MIT (titulaire : Paul DJEUDA).
+- Transport TLS 1.3 à authentification mutuelle ; identité d'un appareil = empreinte SHA-256 de son certificat.
+- Appairage par code à 6 chiffres (SPAKE2), découverte des appareils du réseau local.
+- Garde-fous : dossier partagé absent/vide/remplacé (`root_unavailable`), suppressions massives suspendues, appareils absents
+  longtemps « à revoir », aucune résurrection silencieuse.
+- Vecteurs de versions : un conflit réel conserve toujours la version perdante, restaurable ; indépendant des horloges.
+- Installation par un seul `.deb` sans configuration ; icône « DFR », dossier `~/DFR`, notifications de bureau.
+- Interface web en français (14 écrans) et son API locale ; pages de manuel (`dfr-ctl`, `dfrd`, `dfr-web`, `dfr-open`, `dfr-notify`).
+- Suite de qualification sur vrais démons (`tests/qualification/`), job CI manuel.
+
+### Modifié
+- **Rupture** : SSH/rsync supprimés ; tous les appareils doivent passer en 0.2.0 ensemble (voir `docs/installation.md`).
+- Le compte système `dfr` n'a plus de shell (`nologin`).
+- La liste d'inventaire de réconciliation est paginée (1 500 entrées par page).
+
+### Corrigé
+- Appairages consécutifs : « Address already in use ».
+- Réconciliation impossible au-delà de ≈ 7 000 fichiers (trame de plus de 1 Mio).
+- Disque plein chez le destinataire : message clair « espace disque insuffisant » au lieu d'une connexion coupée.
+- `list` ne modifie plus l'état du pair interrogé.
+
+### Limites connues
+- À 10 000 fichiers : mémoire 70–78 Mio et CPU au repos ≈ 14 % (seuils du projet : 50 Mo et 2 %) — non tenus.
+- Un fichier supprimé dans la seconde qui suit son arrivée peut réapparaître.
+- Rendu visuel : écarts mesurés avec le design (`docs/ui-ecarts-design.md`).
+- Voir `docs/rapport-production-readiness.md` pour la liste complète et les éléments non vérifiés.
+
+## [0.1.0]
+- Première version de développement (SSH/rsync).

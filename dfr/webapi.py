@@ -20,7 +20,7 @@ from urllib.parse import urlsplit
 from flask import Response, jsonify, redirect, render_template, request
 from markupsafe import Markup, escape
 
-from . import clock
+from . import __version__, clock
 from .config import Config
 from .net import certs
 from .net.trust import TrustStore
@@ -504,7 +504,7 @@ def register(app, config, config_file: Path, control_fn):
         return {"computer_name": profile_view()["computer_name"], "root": str(fresh.root),
                 "safety": {"max_delete_count": fresh.max_delete_count, "max_delete_percent": fresh.max_delete_percent,
                            "peer_stale_days": fresh.peer_stale_days, "trash_retention_days": fresh.trash_retention_days},
-                "network_access": network_open(), "web_bind": fresh.bind, "version": "0.1.0", "discovery": fresh.discovery,
+                "network_access": network_open(), "web_bind": fresh.bind, "version": __version__, "discovery": fresh.discovery,
                 "ports": {"sync": fresh.tls_port, "pairing": fresh.pair_port}}
 
     @app.get("/api/settings")
@@ -586,7 +586,7 @@ def register(app, config, config_file: Path, control_fn):
         except (OSError, RuntimeError):
             status_data = {"state": "service_unavailable"}
         return jsonify({"service": status_data.get("state"), "uptime_s": status_data.get("uptime_s"),
-                        "version": "0.1.0", "node": config.node_id, "root": str(config.root),
+                        "version": __version__, "node": config.node_id, "root": str(config.root),
                         "disk_free": usage.free if usage else None, "disk_total": usage.total if usage else None,
                         "ports": {"sync": config.tls_port, "pairing": config.pair_port, "web": config.bind},
                         "firewall": control("firewall") if status_data.get("state") != "service_unavailable" else None,

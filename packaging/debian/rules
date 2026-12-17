@@ -24,3 +24,5 @@ override_dh_auto_test:
 override_dh_installsystemd:
 	dh_installsystemd --name=dfr
 	dh_installsystemd --name=dfr-web
+
+# Les polices portent leur propre licence (OFL) : le texte complet reste à côté des fichiers, référencé par debian/copyright.
