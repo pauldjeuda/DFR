@@ -232,7 +232,9 @@ jobs:
             '
 
       - name: Calculer les empreintes SHA-256
-        run: cd build && sha256sum dfr_*_all.deb | tee SHA256SUMS
+        run: |
+          sudo chown -R "$(id -u):$(id -g)" build   # construit en root dans le conteneur
+          cd build && sha256sum dfr_*_all.deb | tee SHA256SUMS
 
       - name: Publier le paquet comme artefact
         uses: actions/upload-artifact@v7
