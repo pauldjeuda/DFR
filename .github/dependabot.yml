@@ -1,0 +1,7 @@
+# Mises à jour automatiques des actions GitHub (elles ne sont pas épinglées par empreinte : on les relit en PR).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

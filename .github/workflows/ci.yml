@@ -2,10 +2,8 @@ name: DFR CI/CD
 
 on:
   push:
-    branches:
-      - "**"
-    tags:
-      - "v*"
+    branches: [master]      # les autres branches sont couvertes par pull_request (évite chaque exécution en double)
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -21,10 +19,19 @@ on:
 permissions:
   contents: read
 
+# Une nouvelle poussée annule l'exécution précédente de la même branche ; jamais celle d'un tag (une release ne s'interrompt pas).
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
 jobs:
   quality:
     name: Tests, compilation et lint (Python ${{ matrix.python }})
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -32,11 +39,15 @@ jobs:
     steps:
       - name: Récupérer le dépôt
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Installer Python
         uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
 
       - name: Installer les dépendances de développement
         run: python -m pip install -e ".[test]"
@@ -71,6 +82,7 @@ jobs:
   distributions:
     name: Tests unitaires avec les paquets de ${{ matrix.image }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -85,6 +97,8 @@ jobs:
             git ca-certificates python3 python3-flask python3-cryptography python3-pytest
       - name: Récupérer le dépôt
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Versions réellement utilisées
         run: python3 --version && python3 -c "import importlib.metadata as m; print('flask', m.version('flask'))"
       - name: Tests unitaires
@@ -94,6 +108,7 @@ jobs:
     name: Qualification C7 sur ${{ matrix.image }} (manuel)
     if: github.event_name == 'workflow_dispatch' && inputs.qualification
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -109,6 +124,8 @@ jobs:
             git ca-certificates python3 python3-flask python3-cryptography python3-pytest procps util-linux
       - name: Récupérer le dépôt
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Qualification (vrais processus, TLS 1.3)
         env:
           DFR_QUALIF: "1"
@@ -120,9 +137,12 @@ jobs:
     name: Interface web (Playwright, axe-core, régression visuelle)
     needs: quality
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - name: Récupérer le dépôt
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Installer Python et les dépendances
         run: |
@@ -142,21 +162,27 @@ jobs:
     name: Construire et vérifier le paquet Debian 12
     needs: quality
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - name: Récupérer le dépôt
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
-      - name: Définir la version du paquet depuis le tag
+      - name: Vérifier que le tag correspond au journal des changements du paquet
         if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
         run: |
           version="${GITHUB_REF_NAME#v}"
           if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::Les tags de release doivent respecter vMAJOR.MINOR.PATCH (ex. v0.1.1)."
+            echo "::error::Les tags de release doivent respecter vMAJOR.MINOR.PATCH (ex. v0.2.0)."
             exit 1
           fi
-          sed -i -E "1s/^dfr \([^)]*\)/dfr (${version})/" packaging/debian/changelog
-          grep -q "^dfr (${version}) " packaging/debian/changelog
+          # Refus plutôt que réécriture silencieuse : le paquet publié doit être celui qui a été relu et testé.
+          if ! head -1 packaging/debian/changelog | grep -q "^dfr (${version}) "; then
+            echo "::error::packaging/debian/changelog annonce '$(head -1 packaging/debian/changelog)' mais le tag est ${GITHUB_REF_NAME}."
+            exit 1
+          fi
 
       - name: Construire, installer et inspecter le paquet sous Debian 12
         shell: bash
@@ -204,26 +230,76 @@ jobs:
               test "$(cat /srv/dfr/data/garde.txt)" = bonjour   # la purge ne supprime jamais les fichiers de l'utilisateur
             '
 
+      - name: Calculer les empreintes SHA-256
+        run: cd build && sha256sum dfr_*_all.deb | tee SHA256SUMS
+
       - name: Publier le paquet comme artefact
         uses: actions/upload-artifact@v7
         with:
           name: dfr-deb-${{ github.sha }}
-          path: build/*.deb
+          path: |
+            build/*.deb
+            build/SHA256SUMS
           if-no-files-found: error
           retention-days: 30
 
-  release:
-    name: Publier le paquet dans GitHub Releases
-    if: startsWith(github.ref, 'refs/tags/v')
+  install:
+    name: Installer le paquet sur ${{ matrix.image }} (droits, mise à jour, purge)
     needs: package
     runs-on: ubuntu-24.04
-    permissions:
-      contents: write
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["debian:12", "debian:13", "ubuntu:22.04", "ubuntu:24.04"]
+    container:
+      image: ${{ matrix.image }}
     steps:
       - name: Récupérer le dépôt
         uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - name: Télécharger le paquet construit
+        uses: actions/download-artifact@v7
+        with:
+          name: dfr-deb-${{ github.sha }}
+          path: dist
+      - name: Vérifier l'empreinte du paquet téléchargé
+        run: cd dist && sha256sum -c SHA256SUMS
+      - name: Installer sans aucune question
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ./dist/dfr_*_all.deb
+      - name: Contrôles d'installation (groupe dfr, mise à jour, état conservé)
+        run: bash tests/integration/package_checks.sh "$(ls "$PWD"/dist/dfr_*_all.deb)"
+
+  release:
+    name: Publier le paquet dans GitHub Releases
+    if: startsWith(github.ref, 'refs/tags/v')
+    # Aucune release si un seul contrôle échoue : tests, distributions, interface, paquet ET installation.
+    needs: [quality, distributions, interface, package, install]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write        # créer la release
+      id-token: write        # attestation de provenance signée
+      attestations: write
+    steps:
+      - name: Récupérer le dépôt (historique complet pour contrôler le tag)
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Refuser un tag qui n'est pas sur master
+        run: |
+          git fetch --no-tags origin master
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/master; then
+            echo "::error::Le commit tagué n'est pas dans master : seule une version fusionnée et relue est publiée."
+            exit 1
+          fi
 
       - name: Télécharger le paquet Debian
         uses: actions/download-artifact@v7
@@ -231,8 +307,18 @@ jobs:
           name: dfr-deb-${{ github.sha }}
           path: dist
 
-      - name: Vérifier l’artefact Debian
-        run: test -n "$(find dist -maxdepth 1 -type f -name 'dfr_*.deb' -print -quit)"
+      - name: Vérifier le paquet (un seul .deb, empreinte, version = tag)
+        run: |
+          set -euo pipefail
+          cd dist
+          test "$(find . -maxdepth 1 -name 'dfr_*_all.deb' | wc -l)" -eq 1
+          sha256sum -c SHA256SUMS
+          test "$(dpkg-deb -f dfr_*_all.deb Version)" = "${GITHUB_REF_NAME#v}"
+
+      - name: Attester la provenance du paquet
+        uses: actions/attest-build-provenance@v3
+        with:
+          subject-path: dist/dfr_*_all.deb
 
       - name: Créer ou actualiser la GitHub Release
         env:
@@ -241,12 +327,12 @@ jobs:
         run: |
           set -euo pipefail
           tag="$GITHUB_REF_NAME"
-          mapfile -t packages < <(find dist -maxdepth 1 -type f -name 'dfr_*.deb' -print)
-          test "${#packages[@]}" -eq 1
+          mapfile -t files < <(find dist -maxdepth 1 -type f \( -name 'dfr_*_all.deb' -o -name SHA256SUMS \) -print)
+          test "${#files[@]}" -eq 2
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" "${packages[@]}" --clobber
+            gh release upload "$tag" "${files[@]}" --clobber
           else
-            gh release create "$tag" "${packages[@]}" \
+            gh release create "$tag" "${files[@]}" \
               --title "DFR $tag" \
               --generate-notes \
               --verify-tag
