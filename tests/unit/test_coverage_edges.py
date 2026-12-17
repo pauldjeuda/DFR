@@ -330,6 +330,7 @@ def test_net_control_rejects_unknown_commands_and_unpaired_revocations(pair):
     with pytest.raises(ValueError, match="inconnue"):
         a.daemon.net_control("nimporte-quoi", {})
     a.daemon.discovery, a.daemon.reload_requested = None, False
+    a.daemon.config.tls_peers_dir = a.root.parent / "tls-peers"  # jamais le /var/lib/dfr réel (échoue hors root)
     a.daemon.config.tls_peers_dir.mkdir(parents=True, exist_ok=True)
     with pytest.raises(ValueError, match="pas appairée"):
         a.daemon.net_control("revoke", {"peer": "inconnue"})

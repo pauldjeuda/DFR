@@ -36,7 +36,7 @@ valeurs. Le seuil n'a **pas** été relevé pour faire passer les tests.
 | 05 Conflits | 9,0 | Comparaison par appareil sans extrait de contenu ; mise en page de la liste |
 | 13 Paramètres | 9,2 | Sous-menu latéral en ancres, lignes sans barre de sauvegarde globale |
 | 09–11 Assistant | 9,7 – 11,1 | Hauteur de la carte, position de la jauge du panneau vert |
-| 03 Fichiers | 9,9 | Détail : pas de cartes « Présent sur » identiques ; lignes plus hautes |
+| 03 Fichiers | 9,9 → 13,0 | Détail : pas de cartes « Présent sur » identiques ; lignes plus hautes. **Depuis la PR « boutons »** : Modifier / Renommer / Supprimer (détail) et Renommer / Supprimer ce dossier (en-tête) n'existent pas dans la maquette mais sont indispensables à un usage sans ligne de commande ; la valeur enregistrée passe à 13,1 (`visual_baseline.json`). Le seuil cible 4,0 n'est pas modifié. |
 | 01 Accueil | 13,3 | Panneau « Activité » : une courbe, gabarit des cartes d'appareils |
 | 12 Profil | 14,5 | Deux colonnes différentes (empreinte à droite) |
 | 08 Suppression | 14,6 | Fond flouté de la page Sécurité différent |

@@ -1294,6 +1294,10 @@ class DFRDaemon:
                     except OSError: pass
 
     def run(self):
+        # Gestionnaires d'abord : un arrêt demandé dès l'apparition de la socket (systemd, tests) doit rester propre.
+        signal.signal(signal.SIGTERM, lambda *_: setattr(self, "running", False))
+        signal.signal(signal.SIGINT, lambda *_: setattr(self, "running", False))
+        signal.signal(signal.SIGHUP, lambda *_: setattr(self, "reload_requested", True))
         self.config.socket.parent.mkdir(parents=True, exist_ok=True)
         try: self.config.socket.unlink()
         except FileNotFoundError: pass
@@ -1306,9 +1310,6 @@ class DFRDaemon:
         if self.discovery:
             try: self.discovery.start()
             except RuntimeError as exc: self.log("warning", "discovery_unavailable", detail=str(exc)); self.discovery = None
-        signal.signal(signal.SIGTERM, lambda *_: setattr(self, "running", False))
-        signal.signal(signal.SIGINT, lambda *_: setattr(self, "running", False))
-        signal.signal(signal.SIGHUP, lambda *_: setattr(self, "reload_requested", True))
         self.log("info", "startup", result="ok")
         if not self.root_status.ok:
             self.log("error", "root_unavailable", result=self.root_status.reason, detail=self.root_status.message)
