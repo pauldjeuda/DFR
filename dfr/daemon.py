@@ -367,7 +367,9 @@ class DFRDaemon:
         old = self.state.file(rel)
         if not old: return
         backup = self.config.root / ".dfr" / "versions" / rel
-        if backup.exists() or backup.is_symlink():
+        if backup.is_dir() and not backup.is_symlink():
+            shutil.rmtree(backup, ignore_errors=True)  # dossier : ses fichiers ont été archivés un par un (enfants d'abord)
+        elif backup.exists() or backup.is_symlink():
             target = self.config.trash_dir / f"{time.time_ns()}-{rel}"
             target.parent.mkdir(parents=True, exist_ok=True); shutil.copy2(backup, target, follow_symlinks=False)
             backup.unlink()
@@ -442,9 +444,10 @@ class DFRDaemon:
             for batch in self.queued_pushes.values(): batch.pop(rel, None)
             self.confirmed_peers.pop(rel, None)
             descendants = self.state.db.execute(
-                "SELECT path FROM files WHERE substr(path,1,?)=? ORDER BY path",
+                "SELECT path FROM files WHERE substr(path,1,?)=? ORDER BY path DESC",
                 (len(rel) + 1, rel + "/"),
             ).fetchall()
+            # les enfants d'abord : un pair refuse de supprimer un dossier tant qu'il n'est pas vide
             for row in descendants:
                 self._sync_path(row["path"], confirmed=True)
             self._archive_and_trash(rel)

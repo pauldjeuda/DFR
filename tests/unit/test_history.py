@@ -67,3 +67,17 @@ def test_web_lists_only_real_previous_versions_and_restores_one(tmp_path, monkey
     assert client.post("/api/files/restore", json={"path": "doc.txt", "version": "history/doc.txt/1"}).status_code == 400
     assert client.post("/api/files/restore", json={"path": "doc.txt", "version": "../../etc/passwd"}).status_code == 400
     assert json.loads(client.get("/api/files/versions?path=doc.txt").data)["items"]
+
+
+def test_deleting_a_whole_folder_removes_it_on_the_other_machine(pair):
+    """Régression du workflow CRUD : `DELETE /api/files?path=Projets` laissait le dossier (vide) sur l'autre machine, car
+    l'archivage plantait sur le dossier `.dfr/versions/<dossier>` et les parents étaient notifiés avant leurs enfants."""
+    from tests.unit.sim import sync_all
+    a, b = pair
+    a.write("racine.txt", "r")
+    a.mkdir("Projets"); a.mkdir("Projets/2026"); a.write("Projets/2026/rapport.txt", "x")
+    sync_all(a.cluster, 4)
+    assert (b.root / "Projets/2026/rapport.txt").exists()
+    a.remove("Projets")
+    sync_all(a.cluster, 6)
+    assert not (b.root / "Projets").exists() and (b.root / "racine.txt").exists()
