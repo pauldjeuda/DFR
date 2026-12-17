@@ -41,3 +41,41 @@ Le chantier C7 complétera avec des mesures sur 4 distributions et un vrai rése
 
 Mémoire et CPU du démon au repos et en charge, latence de détection, comportement sur 5 nœuds, réseau avec perte ou
 latence, Debian 12/13 et Ubuntu 22.04/24.04 (seule l'image de ce conteneur a servi). Voir C7.
+
+---
+
+# Mesures du chantier C7 (2026-12-16)
+
+**Environnement** : conteneur Ubuntu 24.04, 4 cœurs, Python 3.13, 3 démons `dfr` réels (processus séparés, TLS 1.3, appairés
+par code), boucle locale `127.0.0.1`, disque virtuel. **Une seule distribution, un seul passage par mesure** : pas de
+statistique, pas de réseau réel, pas de disque rotatif. Méthode reproductible :
+
+```bash
+DFR_QUALIF=1 python3 -m pytest tests/qualification -v -s -k "01b or 01c or 01d"   # 01c dure ≈ 16 min
+```
+
+Seuils : ceux de `docs/exigences-trace.md`, **inchangés**.
+
+| Mesure | Seuil | Résultat | Verdict |
+|---|---|---|---|
+| Latence de réplication d'un petit fichier (100 o, 10 essais) | < 5 s de bout en bout, détection < 2 s | médiane 0,25 s, max 0,28 s | **Tenu** |
+| Rafale de 1 000 petits fichiers (200 o) sur 2 pairs | critère d'essai : < 60 s | 6,6 s | **Tenu** |
+| 10 000 fichiers (200 o) convergés sur 3 nœuds, files vides | critère d'essai : < 900 s | 625 s (réconciliation 300 s) ; 441 s avec réconciliation 60 s | **Tenu** (lent : voir ci-dessous) |
+| Mémoire résidente par démon à 10 000 fichiers | < 50 Mo (cible « à confirmer ») | 72 / 70 / 78 Mio | **NON tenu** |
+| CPU moyen au repos à 10 000 fichiers (fenêtre de 310 s) | < 2 % d'un cœur (cible « à confirmer ») | 14,7 / 14,1 / 14,5 % | **NON tenu** |
+| Débit gros fichier, connexions | voir C3 ci-dessus (1 Gio en 1,9 s en local) ; **nombre de connexions non mesuré** | — | **Non vérifié** |
+
+## Lecture honnête et correctifs proposés (non implémentés dans C7)
+
+* **CPU au repos : 14 %** — ce n'est pas du repos réel : toutes les 300 s chaque démon liste et compare l'inventaire complet
+  des 10 000 fichiers avec chaque pair, soit ≈ 40 s de CPU par passage. À 1 000 fichiers le coût est proportionnellement
+  dix fois moindre. *Correctif proposé* : échanger d'abord une empreinte d'arbre (hachage par dossier) et ne lister que
+  les dossiers différents ; ne pas relire ni re-comparer ce qui n'a pas changé depuis la dernière réconciliation réussie.
+  Le seuil est conservé tel quel ; il faut un chantier dédié (hors périmètre C7, qui qualifie).
+* **Mémoire : ≈ 75 Mio** — la part de l'interpréteur et celle de l'inventaire en mémoire n'ont **pas** été séparées (non mesuré) ;
+  une mesure à 0 fichier est à faire pour trancher. Le seuil de 50 Mo était marqué « à confirmer » : *à décider par le propriétaire*
+  (relever le seuil à ≈ 100 Mio, ou travailler l'inventaire par pages côté démon). Non modifié ici.
+* **Convergence de 10 000 fichiers** : des pairs b↔c se retirent mutuellement des fichiers déjà reçus de a
+  (`bootstrap_receive` / `sync_pull` redondants observés dans les journaux). Cela gonfle le temps et le CPU ; à étudier.
+* Deux défauts réels trouvés pendant ces mesures ont été **corrigés** (voir `docs/qualification.md`) : la demande d'appairage
+  immédiatement après une autre, et l'inventaire dépassant la limite de trame de 1 Mio vers 7 000–10 000 fichiers.

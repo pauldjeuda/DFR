@@ -1,6 +1,7 @@
 """Serveur TLS 1.3 de DFR (authentification mutuelle obligatoire, identité = empreinte du certificat)."""
 from __future__ import annotations
 
+import errno
 import hashlib
 import os
 import shutil
@@ -364,8 +365,20 @@ class _Handler(socketserver.BaseRequestHandler):
                     keep = False
             send_header(conn, {"ok": False, "code": exc.code, "error": str(exc), **exc.extra})
             return keep
-        except (ProtocolError, OSError):
+        except ProtocolError:
             raise
+        except OSError as exc:
+            if exc.errno not in (errno.ENOSPC, errno.EDQUOT):
+                raise
+            # Disque plein côté récepteur : réponse claire plutôt qu'une connexion coupée.
+            if body.remaining:
+                try:
+                    body.drain()
+                except ProtocolError:
+                    return False
+            send_header(conn, {"ok": False, "code": "disk_full",
+                               "error": "espace disque insuffisant sur ce poste"})
+            return True
         except Exception as exc:  # noqa: BLE001 - toute autre erreur est renvoyée au pair authentifié
             if body.remaining:
                 return False

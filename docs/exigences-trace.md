@@ -27,10 +27,10 @@ consignées dans `docs/performance.md` (chantiers C3 et C7).
 
 | Domaine | Seuil du dossier | Chantier | Test / mesure | Résultat mesuré |
 |---|---|---|---|---|
-| Latence de détection | < 2 s | C7 | scénario 1 | non mesuré |
-| Réplication fichier < 1 Mo (LAN) | < 5 s de bout en bout | C7 | scénario 1 / IT-01 | non mesuré |
-| CPU du démon au repos | < 2 % (cible à confirmer) | C7 | mesure `pidstat` | non mesuré |
-| Mémoire à 10 000 fichiers | < 50 Mo (cible à confirmer) | C7 | scénario 1 | non mesuré |
+| Latence de détection | < 2 s | C7 | scénario 1 (`test_01d`) | **tenu** : médiane 0,25 s, max 0,28 s (2026-12-16) |
+| Réplication fichier < 1 Mo (LAN) | < 5 s de bout en bout | C7 | scénario 1 / IT-01 | **tenu** : max 0,28 s (boucle locale) |
+| CPU du démon au repos | < 2 % (cible à confirmer) | C7 | `test_01c` | **NON tenu** à 10 000 fichiers : 14 % (réconciliation complète toutes les 300 s) ; seuil inchangé |
+| Mémoire à 10 000 fichiers | < 50 Mo (cible à confirmer) | C7 | `test_01c` | **NON tenu** : 70–78 Mio ; seuil inchangé, décision du propriétaire |
 | Rattrapage après indisponibilité | au plus tard à la réconciliation suivante | C7 | IT-13 | non mesuré |
 | Pas de SPoF | maillage fonctionne avec un nœud en moins | C7 | IT-13 | manuel |
 | Installation | < 15 min par nœud, Debian vierge | C5/C7 | scénario 13 | non mesuré |

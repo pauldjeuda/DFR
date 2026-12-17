@@ -92,6 +92,9 @@ def apply_delete(config, state, rel, mtime_ns, node, *, gated=True, vv=None):
     return {"deleted": True}
 
 
+LIST_PAGE = 1500  # lignes par page d'inventaire
+
+
 def remote(config, operation, values, state=None):
     """Opération distante. `state` : connexion déjà ouverte par l'appelant (lots de fichiers) ; sinon une est ouverte."""
     own_state = state is None
@@ -103,7 +106,19 @@ def remote(config, operation, values, state=None):
         if operation == "list":
             # LECTURE SEULE (C1) : aucune écriture dans l'état, aucun tombstone créé ici.
             # Les fichiers disparus sont détectés par le seul démon local, avec ses garde-fous.
-            rows = []
+            # Pagination (C7) : un inventaire de 10 000 fichiers dépasse la taille maximale d'une trame (1 Mio).
+            # values = [après, limite, "files"|"tombs"] ; la page suivante est demandée avec `next`.
+            after = values[0] if len(values) > 0 else ""
+            limit = max(1, min(int(values[1]) if len(values) > 1 and values[1] else LIST_PAGE, 5000))
+            what = values[2] if len(values) > 2 and values[2] else "files"
+            header = {"node": config.node_id, "server_time_ns": time.time_ns()}
+            if what == "tombs":
+                tombs = state.db.execute("SELECT path,mtime_ns,node,vv FROM tombstones WHERE path>? ORDER BY path LIMIT ?",
+                                         (after, limit + 1)).fetchall()
+                page = tombs[:limit]
+                return {**header, "tombstones": [{**dict(r), "vv": versions.parse(r["vv"])} for r in page],
+                        "next": page[-1]["path"] if len(tombs) > limit else None}
+            entries = []  # (chemin relatif, chemin absolu, type)
             for base, dirs, files in os.walk(config.root, followlinks=False):
                 dirs[:] = [d for d in dirs if d != ".dfr"]
                 for name in list(dirs):
@@ -111,27 +126,34 @@ def remote(config, operation, values, state=None):
                     if p.is_symlink():
                         dirs.remove(name); files.append(name); continue
                     if any(fnmatch.fnmatch(name, pattern) for pattern in config.excludes): continue
-                    try:
-                        rows.append({"path": p.relative_to(config.root).as_posix(), "size": 0,
-                                     "mtime_ns": p.lstat().st_mtime_ns, "sha256": "dir", "type": "dir"})
-                    except OSError: continue
+                    entries.append((p.relative_to(config.root).as_posix(), p, "dir"))
                 for name in files:
                     p = Path(base) / name
-                    try:
-                        rel = p.relative_to(config.root).as_posix()
-                        if any(fnmatch.fnmatch(p.name, pattern) for pattern in config.excludes): continue
-                        st = p.lstat()
-                        if not (statmod.S_ISREG(st.st_mode) or statmod.S_ISLNK(st.st_mode)): continue
-                        tomb = state.db.execute("SELECT mtime_ns FROM tombstones WHERE path=?", (rel,)).fetchone()
-                        if tomb and int(tomb[0]) >= st.st_mtime_ns: continue
-                        rows.append({"path": rel, "size": st.st_size, "mtime_ns": st.st_mtime_ns,
-                                     "sha256": state.cached_fingerprint(p, rel), "vv": state.file_vv(rel),
-                                     "type": "symlink" if p.is_symlink() else "file"})
-                    except (OSError, ValueError): continue
-            rows.sort(key=lambda row: row["path"])
-            tombs = state.db.execute("SELECT path,mtime_ns,node,vv FROM tombstones").fetchall()
-            return {"node": config.node_id, "server_time_ns": time.time_ns(),
-                    "files": rows, "tombstones": [{**dict(r), "vv": versions.parse(r["vv"])} for r in tombs]}
+                    if any(fnmatch.fnmatch(p.name, pattern) for pattern in config.excludes): continue
+                    entries.append((p.relative_to(config.root).as_posix(), p, "file"))
+            entries.sort(key=lambda entry: entry[0])
+            rows, more = [], None
+            for rel, p, kind in entries:
+                if rel <= after: continue
+                if len(rows) >= limit:
+                    more = rows[-1]["path"]; break
+                try:
+                    if kind == "dir":
+                        rows.append({"path": rel, "size": 0, "mtime_ns": p.lstat().st_mtime_ns, "sha256": "dir", "type": "dir"})
+                        continue
+                    st = p.lstat()
+                    if not (statmod.S_ISREG(st.st_mode) or statmod.S_ISLNK(st.st_mode)): continue
+                    tomb = state.db.execute("SELECT mtime_ns FROM tombstones WHERE path=?", (rel,)).fetchone()
+                    if tomb and int(tomb[0]) >= st.st_mtime_ns: continue
+                    rows.append({"path": rel, "size": st.st_size, "mtime_ns": st.st_mtime_ns,
+                                 "sha256": state.cached_fingerprint(p, rel), "vv": state.file_vv(rel),
+                                 "type": "symlink" if p.is_symlink() else "file"})
+                except (OSError, ValueError): continue
+            result = {**header, "files": rows, "next": more}
+            if len(values) < 3:  # appel sans pagination (usage local, tests) : tombstones inclus
+                tombs = state.db.execute("SELECT path,mtime_ns,node,vv FROM tombstones").fetchall()
+                result["tombstones"] = [{**dict(r), "vv": versions.parse(r["vv"])} for r in tombs]
+            return result
         if operation == "stat":
             rel = values[0]; p = safe_path(config, rel, allow_root=True)
             if not p.exists() and not p.is_symlink():
