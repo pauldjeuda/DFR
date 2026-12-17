@@ -67,21 +67,21 @@ res=$(nodejs B download Projets/2026/rapport.txt | sed -n 's/^DOWNLOADED=//p')
 [ -n "$res" ] && cmp -s "$res" "$out/rapport.txt" && ok "R : téléchargement depuis B (copie répliquée) identique" || ko "R : téléchargement depuis B"
 step "R : lecture du contenu texte via l'API" "nodejs A api GET '/api/files/content?path=Projets/2026/rapport.txt' | grep -q 'Rapport annuel'"
 # U — modifier (API de l'application : l'interface n'a pas de bouton) ; versions conservées visibles dans l'interface
-step "U : contenu modifié (PUT /api/files/content)" "nodejs A api PUT /api/files/content '{\"path\":\"Projets/2026/rapport.txt\",\"content\":\"Version 2 corrigée\\n\"}' | grep -q '^API 200'"
+step "U : « Modifier » dans l'interface (éditeur + Enregistrer)" "nodejs A edit Projets/2026/rapport.txt 'Version 2 corrigée' | grep -q '^OK'"
 d=$(wait_for 30 "[ \"\$(docker exec dfr-wB cat /srv/dfr/data/Projets/2026/rapport.txt)\" = 'Version 2 corrigée' ]") && ok "U : la modification arrive sur B en ${d} s" || ko "U : modification absente de B"
 sleep 2
 v=$(nodejs A versions Projets/2026/rapport.txt | sed -n 's/^VERSIONS=//p'); echo "$v" | grep -q "version conservée\|versions conservées" && ! echo "$v" | grep -q "^.*0 version" && ok "U : l'interface affiche la version précédente conservée" || ko "U : version précédente non affichée ($v)"
 step "U : « Restaurer » (clic dans l'interface) remet la version 1" "nodejs A restore Projets/2026/rapport.txt | grep -q '^OK'"
 d=$(wait_for 30 "[ \"\$(docker exec dfr-wB cat /srv/dfr/data/Projets/2026/rapport.txt)\" = \"\$(cat $out/rapport.txt)\" ]") && ok "U : la version restaurée arrive sur B en ${d} s" || ko "U : restauration non répliquée"
-step "U : renommage (POST /api/files/rename)" "nodejs A api POST /api/files/rename '{\"path\":\"Projets/2026/rapport.txt\",\"destination\":\"Projets/2026/rapport-final.txt\"}' | grep -q '^API 200'"
+step "U : « Renommer » dans l'interface" "nodejs A rename Projets/2026/rapport.txt rapport-final.txt | grep -q '^OK'"
 d=$(wait_for 30 "docker exec dfr-wB test -f /srv/dfr/data/Projets/2026/rapport-final.txt && ! docker exec dfr-wB test -e /srv/dfr/data/Projets/2026/rapport.txt") && ok "U : le renommage arrive sur B en ${d} s" || ko "U : renommage non répliqué"
 echo "fichier à la racine" > "$out/racine.txt"; nodejs A upload '' "$out/racine.txt" >/dev/null  # la racine ne doit pas devenir vide (protection C1)
 wait_for 30 "docker exec dfr-wB test -f /srv/dfr/data/racine.txt" >/dev/null
 # D — supprimer (API : l'interface n'a pas de bouton) ; la corbeille conserve
-step "D : suppression du fichier (DELETE /api/files)" "nodejs A api DELETE '/api/files?path=Projets/gros.bin' | grep -q '^API 200'"
+step "D : « Supprimer » dans l'interface (fichier, avec confirmation)" "nodejs A delete Projets/gros.bin | grep -q '^OK'"
 d=$(wait_for 30 "! docker exec dfr-wB test -e /srv/dfr/data/Projets/gros.bin") && ok "D : la suppression arrive sur B en ${d} s" || ko "D : suppression non répliquée"
 step "D : le fichier supprimé est récupérable dans la corbeille de B" "docker exec dfr-wB bash -c 'find /srv /var/lib/dfr -path \"*trash*\" -name \"*gros.bin*\" | grep -q .'"
-step "D : suppression d'un dossier entier" "nodejs A api DELETE '/api/files?path=Projets' | grep -q '^API 200'"
+step "D : « Supprimer ce dossier » dans l'interface" "nodejs A delete-folder Projets | grep -q '^OK'"
 d=$(wait_for 40 "! docker exec dfr-wB test -e /srv/dfr/data/Projets") && ok "D : le dossier supprimé disparaît de B en ${d} s" || ko "D : dossier non supprimé sur B"
 
 echo "== 4. Cas négatifs =="

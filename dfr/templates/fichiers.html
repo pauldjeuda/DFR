@@ -4,6 +4,7 @@
  <div class="row" style="align-items:center"><div class="field sf"><label class="sr-only" for="q">Rechercher un fichier</label>{{ icon("search","sm") }}<input type="search" id="q" placeholder="Rechercher un fichier" autocomplete="off"></div>
  <button class="btn sec lg" id="mkdir" type="button">Nouveau dossier</button>
  <button class="btn lg" id="import" type="button">{{ icon("upload","sm") }} Importer</button><input type="file" id="picker" multiple hidden></div></div>
+<div id="folder-actions" class="row" style="gap:8px;margin:8px 0"></div>
 <div id="root-alert" role="alert"></div>
 <div class="cols"><section class="grow card" aria-label="Liste des fichiers"><div class="table-wrap"><table class="t"><caption class="sr-only">Fichiers et dossiers du dossier courant</caption>
 <thead><tr><th scope="col">Nom</th><th scope="col">Synchronisation</th><th scope="col" class="num">Taille</th><th scope="col">Modifié</th></tr></thead><tbody id="rows"></tbody></table></div><div id="files-empty"></div></section>
