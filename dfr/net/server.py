@@ -48,6 +48,7 @@ class Session:
 
     def __init__(self, server: "NetServer", peer_id: str):
         self.server, self.peer_id = server, peer_id
+        self._flight: list[str] = []
 
     @property
     def config(self):
@@ -145,6 +146,9 @@ class Session:
                 # Fichier connu mais absent du disque : l'utilisateur vient de le supprimer et le démon n'a pas encore
                 # enregistré la suppression. L'accepter ressusciterait le fichier (C7) ; l'émetteur réessaiera ensuite.
                 raise OpError("ce fichier vient d'être supprimé ici et la suppression n'est pas encore prise en compte", "busy")
+            if history.local_delete_pending(self.config.root, rel):
+                # Supprimé à l'instant par l'utilisateur, avant même que le démon ait enregistré ce fichier : on ne le ressuscite pas.
+                raise OpError("ce fichier vient d'être supprimé ici et la suppression n'est pas encore prise en compte", "busy")
             tomb = state.tombstone(rel)
             if tomb is not None and entry is not None:
                 # L'émetteur a décidé avant que cette suppression existe : si elle couvre la version envoyée, elle l'emporte.
@@ -178,12 +182,15 @@ class Session:
             self._check_replaceable(state, rel, p, sha, entry)
             cli.remote(self.config, "begin-apply", [rel, sha, str(mtime_ns)], state)
             p.parent.mkdir(parents=True, exist_ok=True)
+            self.server.flight_begin(rel)
+            self._flight.append(rel)
             try:
                 if State.digest(p) != sha:
                     history.keep_previous(self.config.root, rel, p)  # le contenu remplacé reste restaurable
             except OSError:
                 pass
             os.replace(part, p)
+            history.drop_partials(self.config.root, rel, sha)
             cli.remote(self.config, "record", [rel, sha, str(mtime_ns), str(int(entry["size"])),
                                                versions.dump(entry.get("vv") or {})], state)
         finally:
@@ -241,6 +248,10 @@ class Session:
             out.truncate(size)
         self._finalize(rel, part, entry, state=state)
 
+    def _release_flight(self):
+        rels, self._flight = self._flight, []
+        self.server.flight_end(rels)
+
     def op_put(self, args, body):
         for key in ("path", "sha256", "size", "mtime_ns"):
             if key not in args:
@@ -252,6 +263,8 @@ class Session:
             if body.remaining:
                 body.drain()
             raise
+        finally:
+            self._release_flight()
         return {"stored": True}, None
 
     def op_put_batch(self, args, body):
@@ -263,6 +276,7 @@ class Session:
                 self._put_batch(args, body, state, results)
         finally:
             state.close()
+            self._release_flight()  # après la validation de la transaction : les lignes sont visibles du démon
         return {"results": results}, None
 
     def _put_batch(self, args, body, state, results):
@@ -425,8 +439,28 @@ class NetServer:
         self.trust = TrustStore(config.tls_peers_dir)
         self.slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
         self.corrupt_hook = None  # point d'injection des tests (corruption en transit)
+        self._flight: dict[str, int] = {}
+        self._flight_lock = threading.Lock()
         self._tcp = None
         self._thread = None
+
+    # Fichiers posés sur le disque dont l'enregistrement en base n'est pas encore validé (un lot = une transaction) : le démon
+    # local ne doit pas les prendre pour une modification de l'utilisateur (vecteur de versions faux, suppression refusée).
+    def flight_begin(self, rel: str):
+        with self._flight_lock:
+            self._flight[rel] = self._flight.get(rel, 0) + 1
+
+    def flight_end(self, rels):
+        with self._flight_lock:
+            for rel in rels:
+                left = self._flight.get(rel, 0) - 1
+                if left > 0:
+                    self._flight[rel] = left
+                else:
+                    self._flight.pop(rel, None)
+
+    def in_flight(self, rel: str) -> bool:
+        return rel in self._flight
 
     def refused(self, address: str, reason: str):
         """Journalise un refus (au plus une fois par minute et par adresse) ; rien n'est dit au client."""
