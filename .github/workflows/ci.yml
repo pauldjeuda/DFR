@@ -220,7 +220,8 @@ jobs:
               test -z "$(command -v rsync)" && test -z "$(command -v sshd)"
               dfrd --check --config /etc/dfr/dfr.conf
               su -s /bin/sh dfr -c "dfrd --check --config /etc/dfr/dfr.conf && dfr-ctl --check --config /etc/dfr/dfr.conf"
-              su -s /bin/sh dfr -c "python3 -c \"from dfr.web import create_app; assert create_app().test_client().get(chr(47)).status_code == 200\""
+              # la première visite redirige vers l'assistant de bienvenue (302) : c'est le comportement attendu
+              su -s /bin/sh dfr -c "python3 -c \"from dfr.web import create_app; assert create_app().test_client().get(chr(47)).status_code in (200, 302, 303)\""
               # une réinstallation conserve la configuration modifiée et les fichiers de l'utilisateur
               sed -i "s/^id = .*/id = test-conserve/" /etc/dfr/dfr.conf
               echo bonjour > /srv/dfr/data/garde.txt
