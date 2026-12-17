@@ -65,7 +65,7 @@ def test_digest_and_fingerprint_cache_respects_force_and_metadata(tmp_path):
     try:
         digest = State.digest(path)
         stat = path.stat()
-        state.record_file("report.txt", stat.st_size, stat.st_mtime_ns, digest)
+        state.record_file("report.txt", stat.st_size, stat.st_mtime_ns, digest, inode=stat.st_ino)
         assert state.fingerprint(path, "report.txt", 100) == digest
 
         path.write_text("other", encoding="utf-8")

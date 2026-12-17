@@ -12,6 +12,7 @@ import sys
 import time
 from pathlib import Path
 
+from . import safety
 from .config import Config
 from .state import State
 
@@ -38,45 +39,89 @@ def safe_path(config, rel, allow_internal=False):
     return target
 
 
+def apply_delete(config, state, rel, mtime_ns, node, *, gated=True):
+    """Applique une suppression distante (corbeille + tombstone). Utilisé par `apply-delete` et par la confirmation."""
+    p = safe_path(config, rel)
+    mtime_ns = int(mtime_ns)
+    existing_tombstone = state.db.execute("SELECT mtime_ns,node FROM tombstones WHERE path=?", (rel,)).fetchone()
+    if existing_tombstone and (
+        int(existing_tombstone["mtime_ns"]) > mtime_ns
+        or (int(existing_tombstone["mtime_ns"]) == mtime_ns and existing_tombstone["node"] < node)
+    ):
+        mtime_ns = int(existing_tombstone["mtime_ns"])
+        node = existing_tombstone["node"]
+    exists = p.exists() or p.is_symlink()
+    if exists and p.lstat().st_mtime_ns > mtime_ns and not (p.is_dir() and not p.is_symlink()):
+        return {"deleted": False, "newer": True, "mtime_ns": p.lstat().st_mtime_ns}
+    if exists and p.is_dir() and not p.is_symlink() and any(os.scandir(p)):
+        return {"deleted": False, "not_empty": True}
+    if gated and exists:
+        total = state.db.execute("SELECT count(*) FROM files").fetchone()[0]
+        item = {"path": rel, "mtime_ns": mtime_ns, "node": node}
+        if not safety.gate_deletions(state, config, f"peer:{node}", [item], total):
+            state.log(config.node_id, "warning", "safety_pending", rel, result="held",
+                      detail="suppression en attente de confirmation")
+            return {"deleted": False, "held": True}
+    applying = config.root / ".dfr" / "applying"; applying.mkdir(parents=True, exist_ok=True)
+    marker = applying / f"delete-{time.time_ns()}"
+    marker.write_text(json.dumps({"path": rel, "expires": time.time()+5}), encoding="utf-8")
+    trash = config.trash_dir / f"{time.time_ns()}-{rel}"
+    if exists:
+        trash.parent.mkdir(parents=True, exist_ok=True); shutil.move(str(p), str(trash))
+    backup = config.root / ".dfr" / "versions" / rel
+    if backup.exists() or backup.is_symlink(): backup.unlink()
+    state.add_tombstone(rel, mtime_ns, node)
+    prefix = rel + "/"
+    for child in state.db.execute("SELECT path FROM files WHERE substr(path,1,?)=?", (len(prefix), prefix)).fetchall():
+        state.add_tombstone(child["path"], mtime_ns, node)
+    state.log(config.node_id, "info", "apply_delete", rel, result="ok", detail=f"tombstone de {node}")
+    return {"deleted": True}
+
+
 def remote(config, operation, values):
     state = State(config.state_db)
     try:
+        status = safety.check_root(config, state, adopt=False)
+        if not status.ok:
+            raise RuntimeError(f"racine indisponible ({status.reason})")
         if operation == "list":
-            seen = set()
+            # LECTURE SEULE (C1) : aucune écriture dans l'état, aucun tombstone créé ici.
+            # Les fichiers disparus sont détectés par le seul démon local, avec ses garde-fous.
+            rows = []
             for base, dirs, files in os.walk(config.root, followlinks=False):
-                dirs[:] = [d for d in dirs if d != ".dfr" and not (Path(base) / d).is_symlink()]
-                names = list(files) + [d for d in os.listdir(base) if (Path(base) / d).is_symlink() and (Path(base) / d).is_dir()]
-                for name in names:
+                dirs[:] = [d for d in dirs if d != ".dfr"]
+                for name in list(dirs):
+                    p = Path(base) / name
+                    if p.is_symlink():
+                        dirs.remove(name); files.append(name); continue
+                    if any(fnmatch.fnmatch(name, pattern) for pattern in config.excludes): continue
+                    try:
+                        rows.append({"path": p.relative_to(config.root).as_posix(), "size": 0,
+                                     "mtime_ns": p.lstat().st_mtime_ns, "sha256": "dir", "type": "dir"})
+                    except OSError: continue
+                for name in files:
                     p = Path(base) / name
                     try:
                         rel = p.relative_to(config.root).as_posix()
-                        seen.add(rel)
                         if any(fnmatch.fnmatch(p.name, pattern) for pattern in config.excludes): continue
-                        if p.is_dir() and not p.is_symlink(): continue
                         st = p.lstat()
                         if not (statmod.S_ISREG(st.st_mode) or statmod.S_ISLNK(st.st_mode)): continue
                         tomb = state.db.execute("SELECT mtime_ns FROM tombstones WHERE path=?", (rel,)).fetchone()
-                        if tomb and int(tomb[0]) >= st.st_mtime_ns:
-                            state.db.execute("DELETE FROM files WHERE path=?", (rel,)); state.db.commit()
-                            continue
-                        # Listing a peer must refresh its observed fingerprint without
-                        # claiming that this version has been replicated everywhere.
-                        state.record_file(rel, st.st_size, st.st_mtime_ns,
-                                          state.fingerprint(p, rel, config.max_hash_size_mb), synced=False)
+                        if tomb and int(tomb[0]) >= st.st_mtime_ns: continue
+                        rows.append({"path": rel, "size": st.st_size, "mtime_ns": st.st_mtime_ns,
+                                     "sha256": state.cached_fingerprint(p, rel),
+                                     "type": "symlink" if p.is_symlink() else "file"})
                     except (OSError, ValueError): continue
-            for row in state.db.execute("SELECT path FROM files").fetchall():
-                if row["path"] not in seen:
-                    state.add_tombstone(row["path"], time.time_ns(), config.node_id)
-            rows = [row for row in state.db.execute("SELECT path,size,mtime_ns,sha256 FROM files ORDER BY path").fetchall()
-                    if not any(fnmatch.fnmatch(Path(row["path"]).name, pattern) for pattern in config.excludes)]
+            rows.sort(key=lambda row: row["path"])
             tombs = state.db.execute("SELECT path,mtime_ns,node FROM tombstones").fetchall()
             return {"node": config.node_id, "server_time_ns": time.time_ns(),
-                    "files": [dict(r) for r in rows], "tombstones": [dict(r) for r in tombs]}
+                    "files": rows, "tombstones": [dict(r) for r in tombs]}
         if operation == "stat":
             rel = values[0]; p = safe_path(config, rel)
             if not p.exists() and not p.is_symlink():
                 tomb = state.db.execute("SELECT mtime_ns,node FROM tombstones WHERE path=?", (rel,)).fetchone()
                 return {"exists": False, "tombstone": dict(tomb) if tomb else None,
+                        "pending_delete": rel in safety.pending_local_paths(state),
                         "node": config.node_id, "server_time_ns": time.time_ns()}
             if p.is_dir() and not p.is_symlink(): return {"exists": True, "type": "directory", "node": config.node_id, "server_time_ns": time.time_ns()}
             st = p.lstat()
@@ -84,15 +129,13 @@ def remote(config, operation, values):
                 return {"exists": False, "type": "special", "node": config.node_id, "server_time_ns": time.time_ns()}
             tomb = state.db.execute("SELECT mtime_ns,node FROM tombstones WHERE path=?", (rel,)).fetchone()
             return {"exists": True, "size": st.st_size, "mtime_ns": st.st_mtime_ns,
-                    "sha256": state.fingerprint(p, rel, config.max_hash_size_mb), "type": "symlink" if p.is_symlink() else "file",
+                    "sha256": state.cached_fingerprint(p, rel), "type": "symlink" if p.is_symlink() else "file",
                     "mode": statmod.S_IMODE(st.st_mode), "tombstone": dict(tomb) if tomb else None,
                     "node": config.node_id, "server_time_ns": time.time_ns()}
         if operation == "hash":
             p = safe_path(config, values[0])
             if not p.exists() and not p.is_symlink(): raise FileNotFoundError(values[0])
-            if p.is_symlink() or p.lstat().st_size <= config.max_hash_size_mb * 1024 * 1024:
-                return {"sha256": state.fingerprint(p, values[0], config.max_hash_size_mb, force=True)}
-            return {"sha256": f"meta:{p.lstat().st_size}:{p.lstat().st_mtime_ns}"}
+            return {"sha256": state.fingerprint(p, values[0], force=True)}
         if operation == "begin-apply":
             p = safe_path(config, values[0]); (config.root / ".dfr" / "applying").mkdir(parents=True, exist_ok=True)
             marker = config.root / ".dfr" / "applying" / str(abs(hash(values[0])))
@@ -100,7 +143,9 @@ def remote(config, operation, values):
             return {"applying": True, "path": str(p)}
         if operation == "record":
             rel, digest, mtime_ns, size = values[:4]; p = safe_path(config, rel)
-            state.record_file(rel, int(size), int(mtime_ns), digest, origin="peer")
+            try: inode = p.lstat().st_ino
+            except OSError: inode = 0
+            state.record_file(rel, int(size), int(mtime_ns), digest, origin="peer", inode=inode)
             markerdir = config.root / ".dfr" / "applying"
             for marker in markerdir.glob("*") if markerdir.exists() else []:
                 try:
@@ -109,34 +154,16 @@ def remote(config, operation, values):
                 except (OSError, ValueError): pass
             return {"recorded": True, "exists": p.exists()}
         if operation == "apply-delete":
-            rel, mtime_ns, node = values[:3]; p = safe_path(config, rel)
-            mtime_ns = int(mtime_ns)
-            existing_tombstone = state.db.execute(
-                "SELECT mtime_ns,node FROM tombstones WHERE path=?", (rel,)
-            ).fetchone()
-            if existing_tombstone and (
-                int(existing_tombstone["mtime_ns"]) > mtime_ns
-                or (int(existing_tombstone["mtime_ns"]) == mtime_ns and existing_tombstone["node"] < node)
-            ):
-                mtime_ns = int(existing_tombstone["mtime_ns"])
-                node = existing_tombstone["node"]
-            if (p.exists() or p.is_symlink()) and p.lstat().st_mtime_ns > mtime_ns:
-                return {"deleted": False, "newer": True, "mtime_ns": p.lstat().st_mtime_ns}
-            applying = config.root / ".dfr" / "applying"; applying.mkdir(parents=True, exist_ok=True)
-            marker = applying / f"delete-{time.time_ns()}"
-            marker.write_text(json.dumps({"path": rel, "expires": time.time()+5}), encoding="utf-8")
-            trash = config.trash_dir / f"{time.time_ns()}-{rel}"
-            if p.exists() or p.is_symlink():
-                trash.parent.mkdir(parents=True, exist_ok=True); shutil.move(str(p), str(trash))
-            backup = config.root / ".dfr" / "versions" / rel
-            if backup.exists() or backup.is_symlink(): backup.unlink()
-            state.add_tombstone(rel, mtime_ns, node)
-            prefix = rel + "/"
-            child_rows = state.db.execute("SELECT path FROM files WHERE substr(path,1,?)=?", (len(prefix), prefix)).fetchall()
-            for child in child_rows:
-                state.add_tombstone(child["path"], mtime_ns, node)
-            state.log(config.node_id,"info","apply_delete",rel,result="ok",detail=f"tombstone de {node}")
-            return {"deleted": True}
+            rel, mtime_ns, node = values[:3]
+            # 4e valeur « 1 » : l'utilisateur a confirmé la suppression sur la machine d'origine.
+            return apply_delete(config, state, rel, mtime_ns, node, gated=not (len(values) > 3 and values[3] == "1"))
+        if operation == "mkdir":
+            rel = values[0]; p = safe_path(config, rel)
+            if p.is_symlink() or (p.exists() and not p.is_dir()): raise ValueError("un fichier existe déjà à cet emplacement")
+            p.mkdir(parents=True, exist_ok=True)
+            st = p.lstat()
+            state.record_file(rel, 0, st.st_mtime_ns, "dir", origin="peer", inode=st.st_ino, kind="dir")
+            return {"created": True}
         if operation == "apply-rename":
             old, new, _node = values[:3]; src, dst = safe_path(config, old), safe_path(config, new)
             applying = config.root / ".dfr" / "applying"; applying.mkdir(parents=True, exist_ok=True)
@@ -194,7 +221,12 @@ def main(argv=None):
             result = remote(config, opts.command or "", opts.args)
             print(json.dumps(result, ensure_ascii=False)); return 0
         cmd = opts.command or "status"
-        if cmd in ("status", "peers", "conflicts"): result = local_control(config, cmd)
+        if cmd in ("status", "peers", "conflicts", "safety", "confirm-root"): result = local_control(config, cmd)
+        elif cmd in ("confirm-deletes", "cancel-deletes"):
+            result = local_control(config, cmd, {"id": int(opts.args[0])} if opts.args else {})
+        elif cmd == "dismiss-review":
+            if len(opts.args) != 1: raise ValueError("usage : dfr-ctl dismiss-review ID")
+            result = local_control(config, "dismiss-review", {"id": int(opts.args[0])})
         elif cmd == "logs":
             ap=argparse.ArgumentParser(prog="dfr-ctl logs", add_help=False); ap.add_argument("--limit",type=int,default=200); ap.add_argument("--offset",type=int,default=0)
             ap.add_argument("--node"); ap.add_argument("--type"); ap.add_argument("--level"); ap.add_argument("--from",dest="from_"); ap.add_argument("--to")

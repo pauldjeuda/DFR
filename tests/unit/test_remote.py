@@ -20,7 +20,8 @@ def make_config(tmp_path: Path) -> Config:
     )
 
 
-def test_remote_inventory_does_not_claim_unreplicated_changes_are_synced(tmp_path):
+def test_remote_inventory_is_read_only_and_reports_the_current_disk_state(tmp_path):
+    """C1 : `list` calcule l'empreinte courante mais n'écrit JAMAIS dans l'état."""
     config = make_config(tmp_path)
     path = config.root / "report.txt"
     path.write_text("old", encoding="utf-8")
@@ -34,7 +35,7 @@ def test_remote_inventory_does_not_claim_unreplicated_changes_are_synced(tmp_pat
     with State(config.state_db) as state:
         row = state.file("report.txt")
         assert result["files"][0]["sha256"] == State.digest(path)
-        assert row["sha256"] == State.digest(path)
+        assert row["sha256"] == "common"
         assert row["synced_sha256"] == "common"
 
 
